@@ -1,0 +1,112 @@
+namespace studio
+
+/// A practice session: its length (SESSION_MINUTES) split into blocks, each with a tab to go to.
+pub const SESSION_MINUTES: [u64; 4] = [15, 30, 45, 60]
+
+/// Blocks, in order (ROUTINE_BLOCKS_L): technique warm-up, scales, grooves, walking bass, ear.
+/// Their share of the session, in percent.
+pub const BLOCK_SHARE: [u64; 5] = [15, 25, 25, 20, 15]
+
+/// The block playing at `sec` seconds into a session of `total` seconds.
+pub fn block_at(sec: u64, total: u64) -> u64 {
+    let end: u64 = 0
+    for i in 0..BLOCK_SHARE.len() {
+        end += total * BLOCK_SHARE[i] / 100
+        if sec < end {
+            return i
+        }
+    }
+    BLOCK_SHARE.len() - 1
+}
+
+/// Seconds left in the block playing at `sec`.
+pub fn block_left(sec: u64, total: u64) -> u64 {
+    let end: u64 = 0
+    for i in 0..BLOCK_SHARE.len() {
+        end += total * BLOCK_SHARE[i] / 100
+        if sec < end {
+            return end - sec
+        }
+    }
+    0
+}
+
+/// "12:05".
+pub fn clock_text(sec: u64) -> str {
+    let m = sec / 60
+    let r = sec % 60
+    if r < 10 { "${m}:0${r}" } else { "${m}:${r}" }
+}
+
+// The log keeps minutes played on the last LOG_DAYS days, 9 bits a day (up to 511), newest
+// in the low bits; `day` is the day of slot 0, as days since 1970.
+pub const LOG_DAYS: u64 = 7
+priv const LOG_BITS: u64 = 9
+priv const LOG_MASK: u64 = 511
+
+pub fn log_get(log: u64, i: u64) -> u64 {
+    (log >> (i * LOG_BITS)) & LOG_MASK
+}
+
+/// The log moved on from `from` to `to`: slot 0 is `to`, empty; older days slide back.
+pub fn log_roll(log: u64, from: u64, to: u64) -> u64 {
+    if to <= from {
+        return log
+    }
+    let gap = to - from
+    if gap >= LOG_DAYS {
+        return 0
+    }
+    (log << (gap * LOG_BITS)) & ((1 << (LOG_DAYS * LOG_BITS)) - 1)
+}
+
+/// One more minute today.
+pub fn log_add_minute(log: u64) -> u64 {
+    let today = log_get(log, 0)
+    if today >= LOG_MASK { log } else { log + 1 }
+}
+
+pub fn log_total(log: u64) -> u64 {
+    let t: u64 = 0
+    for i in 0..LOG_DAYS {
+        t += log_get(log, i)
+    }
+    t
+}
+
+/// Days in a row with practice, counting back from today (or from yesterday, if today is
+/// still empty, so the streak does not break before the day is over).
+pub fn streak(log: u64) -> u64 {
+    let first: u64 = if log_get(log, 0) == 0 { 1 } else { 0 }
+    let n: u64 = 0
+    for i in first..LOG_DAYS {
+        if log_get(log, i) == 0 {
+            break
+        }
+        n += 1
+    }
+    n
+}
+
+test "practice blocks" {
+    let total: u64 = 30 * 60
+    assert block_at(0, total) == 0
+    assert block_at(270, total) == 1
+    assert block_at(total - 1, total) == 4
+    assert block_left(0, total) == 270
+    assert clock_text(65) == "1:05"
+}
+
+test "practice log" {
+    let log = log_add_minute(log_add_minute(0))
+    assert log_get(log, 0) == 2
+    let next = log_roll(log, 100, 101)
+    assert log_get(next, 0) == 0 && log_get(next, 1) == 2
+    assert streak(next) == 1
+    assert streak(log_add_minute(next)) == 2
+    assert log_roll(log, 100, 120) == 0
+    // The oldest day falls off the end.
+    assert log_get(log_roll(log, 100, 106), 6) == 2
+    assert log_get(log_roll(log, 100, 107), 6) == 0
+    assert log_total(log_add_minute(next)) == 3
+}

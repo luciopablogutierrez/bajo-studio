@@ -1,0 +1,141 @@
+namespace studio
+
+/// Bass clef notation for the loop, next to the tablature. The bass is written an octave
+/// above how it sounds, so open E (E1) sits on the first ledger line below the staff.
+@derive(Copy, Eq)
+pub struct StaffNote {
+    // Written position in diatonic steps (C0 = 0, D0 = 1...): the bottom line, G2, is 18.
+    pos: u64
+    // -1 flat, 0 natural, 1 sharp.
+    acc: i64
+    mute: bool
+    bar_start: bool
+}
+
+pub const STAFF_W: f32 = 896.0
+pub const STAFF_H: f32 = 150.0
+/// Notes per system: one canvas each, to stay inside its drawing budget.
+pub const STAFF_PER_SYSTEM: u64 = 16
+
+priv const BOTTOM_LINE: u64 = 18
+priv const BOTTOM_Y: f32 = 105.0
+priv const HALF_GAP: f32 = 5.0
+
+priv fn letter_index(b: u8) -> u64 {
+    match b {
+        67 => 0
+        68 => 1
+        69 => 2
+        70 => 3
+        71 => 4
+        65 => 5
+        _ => 6
+    }
+}
+
+/// A note sounding `midi`, spelled `name` ("F#", "Bb", "E"); not muted, inside a bar.
+pub fn staff_note(midi: u64, name: str) -> StaffNote {
+    let acc: i64 = if name.len() > 1 && name.byte(1) == 35 { 1 } else if name.len() > 1 && name.byte(1) == 98 { -1 } else { 0 }
+    let written = (midi + 12).to_i64()
+    let octave = (written - acc) / 12 - 1
+    let pos = letter_index(name.byte(0)).to_i64() + 7 * octave
+    StaffNote { pos: if pos < 0 { 0 } else { pos.to_u64() }, acc: acc, mute: false, bar_start: false }
+}
+
+priv fn y_of(pos: u64) -> f32 {
+    BOTTOM_Y - (pos.to_f32() - BOTTOM_LINE.to_f32()) * HALF_GAP
+}
+
+/// A key for the drawing cache: the notes, folded into one number.
+pub fn staff_key(notes: [StaffNote]) -> u64 {
+    let h: u64 = 1469598103
+    for n in notes {
+        let m = if n.mute { 1 } else { 0 }
+        let b = if n.bar_start { 2 } else { 0 }
+        h = (h * 31 + n.pos * 16 + (n.acc + 1).to_u64() * 4 + m + b) % 1000000007
+    }
+    h * 64 + notes.len()
+}
+
+pub fn paint_staff(mut c: ui.canvas.Ctx, notes: [StaffNote]) {
+    let line_ink = ui.Color.srgb(222u8, 206u8, 172u8, 0.55)
+    let ink = ui.Color.srgb(240u8, 230u8, 206u8, 0.95)
+    let thin = ui.canvas.StrokeStyle { width: 1.0, ink: line_ink }
+    let pen = ui.canvas.StrokeStyle { width: 1.4, ink: ink }
+    let top = y_of(BOTTOM_LINE + 8)
+    for k in 0..5u64 {
+        let y = y_of(BOTTOM_LINE + 2 * k)
+        c.line(ui.canvas.Pt.new(4.0, y), ui.canvas.Pt.new(STAFF_W - 4.0, y), thin)
+    }
+    // Bass clef: a hook starting on the F line, and its two dots around that line.
+    let fy = y_of(BOTTOM_LINE + 6)
+    c.arc(ui.canvas.Pt.new(14.0, fy), 2.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 4.0, ink: ink })
+    c.arc(ui.canvas.Pt.new(20.0, fy + 2.0), 8.0, 3.6, 6.9, ui.canvas.StrokeStyle { width: 2.2, ink: ink })
+    c.quad_bezier(ui.canvas.Pt.new(28.0, fy + 3.0), ui.canvas.Pt.new(26.0, fy + 16.0), ui.canvas.Pt.new(10.0, fy + 26.0), ui.canvas.StrokeStyle { width: 2.2, ink: ink })
+    c.arc(ui.canvas.Pt.new(34.0, fy - HALF_GAP), 1.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 2.6, ink: ink })
+    c.arc(ui.canvas.Pt.new(34.0, fy + HALF_GAP), 1.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 2.6, ink: ink })
+    let n = notes.len()
+    if n == 0 {
+        return
+    }
+    let x0: f32 = 64.0
+    let step = (STAFF_W - x0 - 16.0) / n.to_f32()
+    for i in 0..n {
+        let note = notes[i]
+        let x = x0 + (i.to_f32() + 0.5) * step
+        if note.bar_start && i > 0 {
+            let bx = x - step * 0.5
+            c.line(ui.canvas.Pt.new(bx, top), ui.canvas.Pt.new(bx, BOTTOM_Y), thin)
+        }
+        let y = y_of(note.pos)
+        // Ledger lines below and above the staff.
+        let p: u64 = BOTTOM_LINE - 2
+        while p >= note.pos && p > 0 {
+            c.line(ui.canvas.Pt.new(x - 9.0, y_of(p)), ui.canvas.Pt.new(x + 9.0, y_of(p)), pen)
+            p -= 2
+        }
+        let q: u64 = BOTTOM_LINE + 10
+        while q <= note.pos {
+            c.line(ui.canvas.Pt.new(x - 9.0, y_of(q)), ui.canvas.Pt.new(x + 9.0, y_of(q)), pen)
+            q += 2
+        }
+        if note.mute {
+            c.line(ui.canvas.Pt.new(x - 4.0, y - 4.0), ui.canvas.Pt.new(x + 4.0, y + 4.0), ui.canvas.StrokeStyle { width: 1.8, ink: ink })
+            c.line(ui.canvas.Pt.new(x - 4.0, y + 4.0), ui.canvas.Pt.new(x + 4.0, y - 4.0), ui.canvas.StrokeStyle { width: 1.8, ink: ink })
+        } else {
+            c.arc(ui.canvas.Pt.new(x, y), 2.2, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 5.6, ink: ink })
+        }
+        // Stems go down from the middle line up, up below it.
+        if note.pos >= BOTTOM_LINE + 4 {
+            c.line(ui.canvas.Pt.new(x - 4.6, y), ui.canvas.Pt.new(x - 4.6, y + 32.0), pen)
+        } else {
+            c.line(ui.canvas.Pt.new(x + 4.6, y), ui.canvas.Pt.new(x + 4.6, y - 32.0), pen)
+        }
+        let ax = x - 14.0
+        if note.acc == 1 {
+            c.line(ui.canvas.Pt.new(ax - 2.0, y - 7.0), ui.canvas.Pt.new(ax - 2.0, y + 7.0), pen)
+            c.line(ui.canvas.Pt.new(ax + 2.0, y - 8.0), ui.canvas.Pt.new(ax + 2.0, y + 6.0), pen)
+            c.line(ui.canvas.Pt.new(ax - 5.0, y - 1.0), ui.canvas.Pt.new(ax + 5.0, y - 3.0), pen)
+            c.line(ui.canvas.Pt.new(ax - 5.0, y + 3.5), ui.canvas.Pt.new(ax + 5.0, y + 1.5), pen)
+        } else if note.acc == -1 {
+            c.line(ui.canvas.Pt.new(ax - 2.0, y - 12.0), ui.canvas.Pt.new(ax - 2.0, y + 4.0), pen)
+            c.quad_bezier(ui.canvas.Pt.new(ax - 2.0, y), ui.canvas.Pt.new(ax + 7.0, y - 4.0), ui.canvas.Pt.new(ax - 2.0, y + 4.0), pen)
+        }
+    }
+    c.line(ui.canvas.Pt.new(STAFF_W - 4.0, top), ui.canvas.Pt.new(STAFF_W - 4.0, BOTTOM_Y), pen)
+}
+
+test "notes on the bass clef" {
+    // Open E (E1) is written E2: the first ledger line below the staff.
+    let e = staff_note(28, "E")
+    assert e.pos == 16 && e.acc == 0
+    // The open G string (G2) is written G3: the top space.
+    assert staff_note(43, "G").pos == 25
+    // Bb and A#: the same sound, a step apart on the staff.
+    let bb = staff_note(34, "Bb")
+    let as = staff_note(34, "A#")
+    assert bb.acc == -1 && as.acc == 1 && bb.pos == as.pos + 1
+    // B0 on a five-string: three ledger lines down.
+    assert staff_note(23, "B").pos == 13
+    assert staff_key([e]) != staff_key([bb])
+}

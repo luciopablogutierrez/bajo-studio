@@ -6,6 +6,9 @@ const BOARD_W: f32 = 896.0
 const LEGEND_H: f32 = 34.0
 const MAX_BPM: u64 = 240
 
+/// The version shown in About; keep it equal to package.blood's and to the release tag.
+const APP_VERSION: str = "1.0.0"
+
 const MODE_SCALES: u64 = 0
 const MODE_GROOVE: u64 = 1
 const MODE_SLAP: u64 = 2
@@ -34,6 +37,7 @@ extern service BassAudio {
     fn mic_device_name(i: i32, mut out: [u8]) -> i32 = "bass_mic_device_name"
     fn mic_select(i: i32) -> i32 = "bass_mic_select"
     fn clock_us() -> i64 = "bass_clock_us"
+    fn today() -> i32 = "bass_today"
     fn midi_devices() -> i32 = "bass_midi_devices"
     fn midi_device_name(i: i32, mut out: [u8]) -> i32 = "bass_midi_device_name"
     fn midi_open(i: i32) -> i32 = "bass_midi_open"
@@ -110,6 +114,12 @@ pub enum Msg {
     EarKind(u64)
     EarLevel(u64)
     EarPick(u64)
+    PracToggle
+    PracReset
+    PracLen(u64)
+    PracTick(u64)
+    PracGo
+    ToggleAbout
 }
 
 @derive(Copy)
@@ -208,6 +218,16 @@ pub struct State {
     ear_level: u64 = 0
     ear_q: u64 = 99
     ear_base: u64 = 0
+    // Practice session: running, seconds into it, its length (SESSION_MINUTES), timer
+    // generation; and the log of minutes per day (see practice.blood) with the day of slot 0.
+    // The About panel is open (not saved).
+    about: bool = false
+    prac_on: bool = false
+    prac_sec: u64 = 0
+    prac_len: u64 = 1
+    prac_gen: u64 = 0
+    log_day: u64 = 0
+    log_min: u64 = 0
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -309,6 +329,21 @@ fn tab_cols(s: State) -> Vec<TabCol> {
         for i in 0..notes.len() {
             out.push(TabCol { string: notes[i].string, fret: notes[i].fret, mute: false, bar_start: i % per == 0 })
         }
+    }
+    out
+}
+
+/// The tab's columns as staff notes, spelled as the key writes them in Scales and Ear.
+fn staff_notes(s: State, cols: [TabCol]) -> Vec<StaffNote> {
+    let out: Vec<StaffNote> = []
+    for col in cols {
+        let midi = open_midi(s.inst, col.string) + col.fret
+        let pc = midi % 12
+        let name = if s.mode == MODE_SCALES && !is_technique(s.pattern) { spell_note(s.root, s.scale, pc) } else { NOTE_NAMES[pc].clone() }
+        let note = staff_note(midi, name)
+        note.mute = col.mute
+        note.bar_start = col.bar_start
+        out.push(note)
     }
     out
 }
@@ -742,6 +777,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let strip_now = v.style(ui.Style { bg: .Some(teal), scale: 1.08, ..cell_st })
     let strip_beat = v.style(ui.Style { bg: .Some(cream.with_alpha(0.08)), ..cell_st })
     let strip_rest = v.style(ui.Style { bg: .Some(cream.with_alpha(0.025)), ..cell_st })
+    let heart = v.style(ui.Style { color: .Some(rose), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) })
     let kick_on = v.style(ui.Style { bg: .Some(cream.with_alpha(0.55)), ..cell_st })
     let kick_both = v.style(ui.Style { bg: .Some(amber), ..cell_st })
     let strip_dark = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
@@ -838,12 +874,35 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             }
             // Language: one button with the current code; each click moves to the next language.
             v.button_styled("lang", LANG_NAMES[l % LANG_NAMES.len()].clone(), btn_quiet, Msg.Lang((l + 1) % LANG_NAMES.len()))
+            v.button_styled("about", "i", if s.about { btn_on } else { btn_quiet }, Msg.ToggleAbout)
             v.button_styled("snd", tx(l, "Sound", "Sonido", "Son", "声音"), if s.sound { btn_on } else { btn_quiet }, Msg.ToggleSound)
         }
         v.col("top_rule", ui.Box { h: .Fixed { pt: 1.0 }, style: rule }) { mut _v => }
 
         v.scroll("page", ui.Box { h: .Fill, style: page_style }) { mut v =>
         v.col("root", ui.Box { gap: 14.0 }) { mut v =>
+            if s.about {
+                v.col("c_about", ui.Box { gap: 8.0, style: card }) { mut v =>
+                    v.row("r_title", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                        v.stack("logo", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, style: logo_tile }) { mut v =>
+                            v.canvas_static("mark", ui.Size { w: 32.0, h: 32.0 }) { mut c => paint_logo(mut c, 32.0) }
+                        }
+                        v.text("name", "Bajo Studio ${APP_VERSION}", strong)
+                        v.space()
+                        v.button_styled("close", tx(l, "Close", "Cerrar", "Fermer", "关闭"), btn_quiet, Msg.ToggleAbout)
+                    }
+                    v.text("what", tx(l, "Practise the electric bass: scales and modes, grooves, walking bass, slap, ear training, tuner and timing.", "Para practicar bajo eléctrico: escalas y modos, grooves, walking bass, slap, oído, afinador y tiempo.", "Pour travailler la basse électrique : gammes et modes, grooves, walking bass, slap, oreille, accordeur et mise en place.", "练习电贝斯：音阶与调式、律动、行走贝斯、击勾弦、练耳、调音器和节奏。"), body)
+                    // The signature stays in English in every language. Emoji draw in one colour
+                    // here, so the heart is a text heart in the accent rose.
+                    v.row("sign", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                        v.text("a", "Made with", strong)
+                        v.text("heart", "♥", heart)
+                        v.text("b", "and a 🎸 bass by Lucio Gutierrez", strong)
+                    }
+                    v.text("lic", tx(l, "Free software under the MIT license · written in Blood", "Software libre con licencia MIT · escrito en Blood", "Logiciel libre sous licence MIT · écrit en Blood", "MIT 许可证的自由软件 · 使用 Blood 编写"), small)
+                    v.text("repo", "github.com/luciopablogutierrez/bajo-studio", small)
+                }
+            }
             v.col("neck", ui.Box { gap: 6.0 }) { mut v =>
                 // Neck header: what the colours mean, and the chord toggle, which acts on them.
                 // Fixed height, so the neck stays put in the modes without the chord toggle.
@@ -1010,7 +1069,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                 let on = ((kicks >> k) & 1) == 1
                                 let both = on && starting_at(hits, k) != NONE
                                 v.col("k${k}", ui.Box { w: .Fixed { pt: 47.0 }, align: .Center }) { mut v =>
-                                    v.col("c", ui.Box { w: .Fixed { pt: 42.0 }, h: .Fixed { pt: 8.0 }, style: if both { kick_both } else if on { kick_on } else { strip_rest } }) { mut v => }
+                                    v.col("c", ui.Box { w: .Fixed { pt: 42.0 }, h: .Fixed { pt: 8.0 }, style: if both { kick_both } else if on { kick_on } else { strip_rest } }) { mut _v => }
                                 }
                             }
                         }
@@ -1429,8 +1488,20 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 let per_line: u64 = if rhythm && hits.len() > 4 { 16 } else { 24 }
                 let lines = tab_lines(s.inst, cols, per_line)
                 v.col("c_tab", ui.Box { gap: 2.0, style: card }) { mut v =>
-                    card_head(mut v, 7, tx(l, "TABLATURE", "TABLATURA", "TABLATURE", "六线谱"), s.folded, head)
+                    card_head(mut v, 7, tx(l, "STAFF AND TAB", "PENTAGRAMA Y TABLATURA", "PORTÉE ET TABLATURE", "五线谱和六线谱"), s.folded, head)
                     if !card_folded(s.folded, 7) {
+                    // The same notes in bass clef (written an octave up, as bass parts are), at
+                    // most two systems.
+                    let staff = staff_notes(s, cols)
+                    let systems = std.num.min((staff.len() + STAFF_PER_SYSTEM - 1) / STAFF_PER_SYSTEM, 2)
+                    for k in 0..systems {
+                        let part = staff.slice(k * STAFF_PER_SYSTEM, std.num.min((k + 1) * STAFF_PER_SYSTEM, staff.len()))
+                        v.canvas_static("staff${k}_${staff_key(part)}", ui.Size { w: STAFF_W, h: STAFF_H }) { mut c => paint_staff(mut c, part) }
+                    }
+                    if staff.len() > 2 * STAFF_PER_SYSTEM {
+                        let shown = 2 * STAFF_PER_SYSTEM
+                        v.text("staff_more", tx(l, "The staff shows the first ${shown} notes; the tab has them all.", "El pentagrama muestra las primeras ${shown} notas; la tablatura las tiene todas.", "La portée montre les ${shown} premières notes ; la tablature les a toutes.", "五线谱显示前 ${shown} 个音；六线谱包含全部。"), small)
+                    }
                     for i in 0..lines.len() {
                         v.text("l${i}", lines[i].clone(), mono)
                     }
@@ -1517,6 +1588,49 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
 
+            // A practice session with a timer, its blocks and the last seven days.
+            v.col("c_practice", ui.Box { gap: 8.0, style: card }) { mut v =>
+                card_head(mut v, 12, tx(l, "PRACTICE", "PRÁCTICA", "PRATIQUE", "练习计划"), s.folded, head)
+                if !card_folded(s.folded, 12) {
+                let total = session_secs(s)
+                let blk = block_at(s.prac_sec, total)
+                v.row("r_session", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                    label(mut v, tx(l, "Session", "Sesión", "Séance", "时长"), muted)
+                    let lens: Vec<str> = []
+                    for m in SESSION_MINUTES {
+                        lens.push("${m} min")
+                    }
+                    segs(mut v, "prac_len", lens, s.prac_len, look) { i => Msg.PracLen(i) }
+                    v.button_styled("prac_go", if s.prac_on { tx(l, "Pause", "Pausa", "Pause", "暂停") } else if s.prac_sec > 0 { tx(l, "Resume", "Seguir", "Reprendre", "继续") } else { tx(l, "Start", "Empezar", "Commencer", "开始") }, if s.prac_on { btn_on } else { btn_quiet }, Msg.PracToggle)
+                    if s.prac_sec > 0 {
+                        v.button_styled("prac_reset", tx(l, "Reset", "Reiniciar", "Remettre à zéro", "重置"), btn_quiet, Msg.PracReset)
+                    }
+                    v.text("prac_time", "${clock_text(s.prac_sec)} / ${clock_text(total)}", strong)
+                }
+                v.row("r_block", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                    label(mut v, tx(l, "Now", "Ahora", "Maintenant", "当前"), muted)
+                    let bn = ROUTINE_BLOCKS_L[l][blk].clone()
+                    let left = clock_text(block_left(s.prac_sec, total))
+                    let k = blk + 1
+                    v.text("blk", if s.prac_sec >= total { tx(l, "Session done. Well played!", "Sesión terminada. ¡Bien tocado!", "Séance terminée. Bien joué !", "练习完成。弹得好！") } else { tx(l, "${k} of 5 · ${bn} · ${left} left", "${k} de 5 · ${bn} · faltan ${left}", "${k} sur 5 · ${bn} · reste ${left}", "第 ${k}/5 段 · ${bn} · 剩余 ${left}") }, body)
+                    if s.prac_sec < total && (s.mode != BLOCK_MODES[blk] || (blk == 0 && !is_technique(s.pattern))) {
+                        v.button_styled("blk_go", tx(l, "Go there", "Ir", "Y aller", "前往"), btn_quiet, Msg.PracGo)
+                    }
+                }
+                v.row("r_log", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                    label(mut v, tx(l, "7 days", "7 días", "7 jours", "7 天"), muted)
+                    for i in 0..LOG_DAYS {
+                        // Oldest first, today on the right.
+                        let m = log_get(s.log_min, LOG_DAYS - 1 - i)
+                        v.text("d${i}", "${m}′", if m > 0 { hist_ok } else { hist_bad })
+                    }
+                    v.spacer("g", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+                    let st = streak(s.log_min)
+                    let tot = log_total(s.log_min)
+                    v.text("streak", tx(l, "Streak: ${st} days · ${tot} min this week", "Racha: ${st} días · ${tot} min en la semana", "Série : ${st} jours · ${tot} min cette semaine", "连续 ${st} 天 · 本周 ${tot} 分钟"), small)
+                }
+                }
+            }
             if !ear && !tuner {
                 v.col("c_feel", ui.Box { gap: 8.0, style: card }) { mut v =>
                     card_head(mut v, 10, tx(l, "SETTINGS", "AJUSTES", "RÉGLAGES", "设置"), s.folded, head)
@@ -1990,6 +2104,28 @@ fn ear_score(mut s: State, ok: bool, guess: u64) {
     }
 }
 
+const PRAC_TICK: std.time.Duration = std.time.Duration { ns: 1000000000 }
+
+/// The tab each practice block goes to (ROUTINE_BLOCKS_L).
+const BLOCK_MODES: [u64; 5] = [0, 0, 1, 4, 3]
+
+fn session_secs(s: State) -> u64 {
+    SESSION_MINUTES[s.prac_len % SESSION_MINUTES.len()] * 60
+}
+
+/// Moves the practice log on to today.
+fn roll_log(mut s: State) needs { BassAudio } {
+    let d = BassAudio.today()
+    if d <= 0 {
+        return
+    }
+    let today = d.to_u64()
+    s.log_min = if s.log_day == 0 { 0 } else { log_roll(s.log_min, s.log_day, today) }
+    if today > s.log_day {
+        s.log_day = today
+    }
+}
+
 /// A new exercise or level starts a new score.
 fn reset_score(mut s: State) {
     reset_ear(mut s)
@@ -2154,6 +2290,9 @@ fn prefs_of(s: State) -> Prefs {
         perm: s.perm
         ear_kind: s.ear_kind
         ear_level: s.ear_level
+        prac_len: s.prac_len
+        log_day: s.log_day
+        log_min: s.log_min
     }
 }
 
@@ -2201,6 +2340,9 @@ fn state_from(p: Prefs, seed: u64) -> State {
         perm: p.perm
         ear_kind: p.ear_kind
         ear_level: p.ear_level
+        prac_len: p.prac_len
+        log_day: p.log_day
+        log_min: p.log_min
         seed: seed
     }
 }
@@ -2573,6 +2715,67 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 cmds.after(tick_len(s), Msg.Tick(g))
             }
         }
+        .ToggleAbout => s.about = !s.about
+        .PracLen(i) => {
+            s.prac_len = i % SESSION_MINUTES.len()
+        }
+        .PracReset => {
+            s.prac_on = false
+            s.prac_gen += 1
+            s.prac_sec = 0
+        }
+        .PracToggle => {
+            s.prac_gen += 1
+            if s.prac_on {
+                s.prac_on = false
+            } else {
+                roll_log(mut s)
+                if s.prac_sec >= session_secs(s) {
+                    s.prac_sec = 0
+                }
+                s.prac_on = true
+                cmds.after(PRAC_TICK, Msg.PracTick(s.prac_gen))
+            }
+        }
+        .PracTick(g) => {
+            if g == s.prac_gen && s.prac_on {
+                let total = session_secs(s)
+                let was = block_at(s.prac_sec, total)
+                s.prac_sec += 1
+                if s.prac_sec % 60 == 0 {
+                    roll_log(mut s)
+                    s.log_min = log_add_minute(s.log_min)
+                }
+                if s.prac_sec >= total {
+                    // Done: a low note to say so.
+                    s.prac_on = false
+                    pluck(s, 28, 1.5)
+                } else {
+                    if block_at(s.prac_sec, total) != was && !s.playing {
+                        pluck(s, ear_root_midi(s), 0.8)
+                    }
+                    cmds.after(PRAC_TICK, Msg.PracTick(s.prac_gen))
+                }
+            }
+        }
+        .PracGo => {
+            let b = block_at(s.prac_sec, session_secs(s))
+            let m = BLOCK_MODES[b]
+            if b == 0 {
+                s.pattern = PATTERN_PERM
+            } else if b == 1 && is_technique(s.pattern) {
+                s.pattern = 2
+            }
+            if s.playing {
+                stop_playing(mut s)
+            }
+            if s.mic_on && !s.tim_on {
+                mic_off(mut s)
+            }
+            s.mode = m
+            s.step = 0
+            reset_ear(mut s)
+        }
         .EarKind(i) => {
             s.ear_kind = i % EAR_KINDS_L[0].len()
             reset_score(mut s)
@@ -2703,6 +2906,8 @@ pub fn main() -> u8 {
         let first = initial_state()
         provide { ui.WindowHost } {
             provide { BassAudio } {
+                // The practice log shows the last seven days counted from today.
+                roll_log(mut first)
                 ui.run("Bajo Studio", 960.0, 720.0, first, draw) { mut s, move msg, move cmds => on(mut s, move msg, move cmds) }
             }
         }

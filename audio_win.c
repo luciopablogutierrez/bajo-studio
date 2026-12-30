@@ -305,6 +305,18 @@ int64_t bass_clock_us(void) {
     return now_us();
 }
 
+/* Today's date in local time, as days since 1 January 1970: for the practice log. */
+int32_t bass_today(void) {
+    SYSTEMTIME st;
+    FILETIME ft;
+    ULARGE_INTEGER u;
+    GetLocalTime(&st);
+    SystemTimeToFileTime(&st, &ft);
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return (int32_t)((u.QuadPart / 10000000ULL - 11644473600ULL) / 86400ULL);
+}
+
 static void find_onsets(const int16_t *x, size_t n, int64_t end_us) {
     const float fast_k = 0.0113f, slow_k = 0.00038f;   /* about 2 ms and 60 ms */
     int peak = 0;

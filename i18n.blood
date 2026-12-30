@@ -405,6 +405,14 @@ pub const INSTRUMENT_NAMES_L: [[str; 3]; 4] = [
     ["4 弦", "5 弦", "6 弦"]
 ]
 
+/// The blocks of a practice session (see practice.blood).
+pub const ROUTINE_BLOCKS_L: [[str; 5]; 4] = [
+    ["Warm-up: finger orders", "Scales", "Grooves", "Walking bass", "Ear"],
+    ["Calentamiento: permutaciones", "Escalas", "Grooves", "Walking bass", "Oído"],
+    ["Échauffement : permutations", "Gammes", "Grooves", "Walking bass", "Oreille"],
+    ["热身：手指排列", "音阶", "律动", "行走贝斯", "练耳"]
+]
+
 /// Ear-training exercises (see ear.blood).
 pub const EAR_KINDS_L: [[str; 4]; 4] = [
     ["Hidden note", "Intervals", "Chords", "Find the note"],

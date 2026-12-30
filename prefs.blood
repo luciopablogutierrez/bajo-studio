@@ -45,6 +45,9 @@ pub struct Prefs {
     perm: u64 = 0
     ear_kind: u64 = 0
     ear_level: u64 = 0
+    prac_len: u64 = 1
+    log_day: u64 = 0
+    log_min: u64 = 0
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
@@ -86,12 +89,15 @@ pub fn sanitize(p: Prefs) -> Prefs {
         frets24: p.frets24
         lefty: p.lefty
         fretless: p.fretless
-        folded: p.folded % 4096
+        folded: p.folded % 8192
         lang: if p.lang < LANG_NAMES.len() { p.lang } else { 0 }
         artic: if p.artic < ARTIC_NAMES_L[0].len() { p.artic } else { 0 }
         perm: p.perm % PERM_COUNT
         ear_kind: if p.ear_kind < EAR_KINDS_L[0].len() { p.ear_kind } else { 0 }
         ear_level: p.ear_level % EAR_LEVELS
+        prac_len: if p.prac_len < SESSION_MINUTES.len() { p.prac_len } else { 1 }
+        log_day: p.log_day
+        log_min: p.log_min % (1 << (LOG_DAYS * 9))
     }
 }
 

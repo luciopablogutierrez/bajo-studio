@@ -64,13 +64,17 @@ If you cannot test the sound, say so in the pull request, so someone else listen
 | `walk.blood` | Jazz forms, the custom progression and the walking-line generator. |
 | `drums.blood` | Drums: sounds, patterns by style and the practice metronome. |
 | `tab.blood` | The text tablature. |
+| `staff.blood` | The bass clef staff. Each system is one canvas of at most 16 notes, to stay under the canvas budget (256 strokes). |
+| `technique.blood` | Finger orders and the spider: chromatic, one finger per fret. |
+| `ear.blood` | Ear-training exercises and their four levels. |
+| `practice.blood` | Practice sessions and the seven-day log (9 bits per day, packed in one number). |
 | `pitch.blood` | Pitch detection (YIN) for the tuner. |
 | `timing.blood` | Timing analysis: deviation from the beat, statistics and history. |
 | `midi.blood` | Reading MIDI notes. |
 | `synth.blood` | The synth: bass notes, slap hits, the chord backing and the metronome click. |
 | `prefs.blood` | Loading and saving preferences in `%APPDATA%\BajoStudio`. |
 | `main.blood` | The app state, the messages, the interface (`draw`) and playback (`on`). |
-| `audio_win.c` | The waveOut audio mixer, microphone capture with waveIn, MIDI input with midiIn and the window icon. It is the only C code in the app. |
+| `audio_win.c` | The waveOut audio mixer, microphone capture with waveIn, MIDI input with midiIn, today's local date for the practice log, and the window icon. It is the only C code in the app; a new C function must also be listed in `ffi.symbols` in `package.blood`. |
 | `tools/` | Build, packaging, the logo and the tool that embeds the icon. |
 
 The musical logic lives in files with no interface or audio, with its tests next to it (`test "..." { ... }`). If you add logic, add the test that proves it too.
@@ -116,6 +120,12 @@ In `groove.blood`, add the name to `GROOVE_NAMES` and its bar to `groove_hits`. 
 In `slap.blood`, each category in `SLAP_CATEGORIES_L` has three exercises (`SLAP_PER_CATEGORY`), easiest first. A new exercise needs its name in `slap_names`, its bar in `slap_hits` and, if needed, the tip in `slap_tip` and the tempo in `slap_bpm`. Hits are written with shortcuts: `th` thumb, `po` pop, `gh` dead note, `ha` hammer-on, `pu` pull-off, `sl` slide, `up` thumb upstroke and `lh` left-hand slap. `tied` makes each note last until the next hit.
 
 If you add a category, also place it in one of the three groups in `group_cats`.
+
+### Publishing a release
+
+1. Raise the version in `package.blood` and in `APP_VERSION` (`main.blood`, shown in About). They must match.
+2. Run `powershell -ExecutionPolicy Bypass -File tools\package.ps1`.
+3. Create a GitHub release tagged `v<version>` and attach `dist\BajoStudio-portable.zip`. The README's download link always points to the latest release's zip, so keep that file name.
 
 ## Conventions
 
