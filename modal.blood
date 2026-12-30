@@ -1,0 +1,476 @@
+namespace studio
+
+// Modal theory for the Escalas card: the tone/semitone formula, the characteristic note,
+// note spelling by key, the chords built on each degree and the parent scale of a mode.
+
+/// One step of the formula: "sT" a semitone, "T" a tone, "T+sT" a tone and a half.
+pub fn step_name(n: u64) -> str {
+    if n == 1 {
+        "sT"
+    } else if n == 2 {
+        "T"
+    } else if n == 3 {
+        "T+sT"
+    } else if n == 4 {
+        "2T"
+    } else {
+        "${n} sT"
+    }
+}
+
+/// The distances between consecutive scale notes, up to the octave: "T  T  sT  T  T  T  sT".
+pub fn step_formula(scale: u64) -> str {
+    let m = scale_mask(scale)
+    let out: str = ""
+    let prev: u64 = 0
+    for i in 1..=12u64 {
+        if i == 12 || ((m >> i) & 1) == 1 {
+            if !out.is_empty() {
+                out.push("  ")
+            }
+            out.push(step_name(i - prev))
+            prev = i
+        }
+    }
+    out
+}
+
+/// How many notes the scale has.
+pub fn note_count(scale: u64) -> u64 {
+    let m = scale_mask(scale)
+    let n: u64 = 0
+    for i in 0..12u64 {
+        if ((m >> i) & 1) == 1 {
+            n += 1
+        }
+    }
+    n
+}
+
+/// The interval (in semitones) that gives the scale its color against its closest common
+/// scale, or NONE. Lydian #4, mixolydian b7, dorian 6, phrygian b2, locrian b5...
+pub fn char_note(scale: u64) -> u64 {
+    match scale {
+        0 => 11
+        8 => 11
+        5 => 9
+        46 => 9
+        9 => 1
+        10 => 6
+        6 => 10
+        1 => 8
+        11 => 8
+        12 => 6
+        13 => 9
+        14 => 1
+        15 => 8
+        16 => 6
+        17 => 8
+        18 => 2
+        20 => 11
+        21 => 9
+        22 => 8
+        23 => 6
+        24 => 4
+        25 => 3
+        _ => NONE
+    }
+}
+
+/// The note to use only in passing over the scale's chord (it clashes with it), or NONE.
+pub fn avoid_note(scale: u64) -> u64 {
+    match scale {
+        0 => 5
+        8 => 5
+        6 => 5
+        9 => 8
+        12 => 1
+        _ => NONE
+    }
+}
+
+/// The letter names, and the pitch class of each natural note.
+const LETTERS: [str; 7] = ["C", "D", "E", "F", "G", "A", "B"]
+const LETTER_PC: [u64; 7] = [0, 2, 4, 5, 7, 9, 11]
+
+/// How many letters above the root the interval `i` is written: "b3" is 2, "#4" is 3.
+pub fn letter_step(scale: u64, i: u64) -> u64 {
+    let n = i % 12
+    let d = degree_name(scale, n)
+    if n == 0 {
+        0
+    } else if n <= 2 {
+        1
+    } else if n == 3 {
+        if d == "#2" { 1 } else { 2 }
+    } else if n == 4 {
+        if d == "b4" { 3 } else { 2 }
+    } else if n == 5 {
+        3
+    } else if n == 6 {
+        if d == "#4" { 3 } else { 4 }
+    } else if n == 7 {
+        4
+    } else if n == 8 {
+        if d == "#5" { 4 } else { 5 }
+    } else if n == 9 {
+        if d == "bb7" { 6 } else { 5 }
+    } else {
+        6
+    }
+}
+
+/// The accidental that takes a natural note to the pitch class, or "?" if it needs more than two.
+priv fn accidental(natural: u64, pc: u64) -> str {
+    let d = (pc + 12 - natural) % 12
+    if d == 0 {
+        ""
+    } else if d == 1 {
+        "#"
+    } else if d == 2 {
+        "##"
+    } else if d == 11 {
+        "b"
+    } else if d == 10 {
+        "bb"
+    } else {
+        "?"
+    }
+}
+
+/// Cost of an accidental when choosing how to spell a key: doubles are worse than singles.
+priv fn accidental_cost(a: str) -> u64 {
+    if a == "" { 0 } else if a == "#" || a == "b" { 1 } else if a == "?" { 9 } else { 3 }
+}
+
+/// Name of the scale note at interval `i` when the root is written with letter `letter`.
+priv fn named(root: u64, scale: u64, letter: u64, i: u64) -> str {
+    let l = (letter + letter_step(scale, i)) % 7
+    let a = accidental(LETTER_PC[l], (root + i) % 12)
+    if a == "?" { NOTE_NAMES[(root + i) % 12].clone() } else { "${LETTERS[l]}${a}" }
+}
+
+/// Total accidental cost of the whole scale with the root on `letter`.
+priv fn spelling_cost(root: u64, scale: u64, letter: u64) -> u64 {
+    let m = scale_mask(scale)
+    let total: u64 = 0
+    for i in 0..12u64 {
+        if ((m >> i) & 1) == 1 {
+            let l = (letter + letter_step(scale, i)) % 7
+            total += accidental_cost(accidental(LETTER_PC[l], (root + i) % 12))
+        }
+    }
+    total
+}
+
+/// The letter the root is written with: the one that needs the fewest accidentals in this
+/// scale (Db major rather than C# major); on a tie, the usual name in NOTE_NAMES.
+pub fn root_letter(root: u64, scale: u64) -> u64 {
+    // A white-key root keeps its own letter: no B# or Fb tonics.
+    for l in 0..7u64 {
+        if LETTER_PC[l] == root % 12 {
+            return l
+        }
+    }
+    // A black-key root is the sharp of the letter below or the flat of the letter above.
+    let below = flat_side(root, false)
+    let above = flat_side(root, true)
+    let cb = spelling_cost(root, scale, below)
+    let ca = spelling_cost(root, scale, above)
+    if cb < ca {
+        below
+    } else if ca < cb {
+        above
+    } else if NOTE_NAMES[root % 12] == "${LETTERS[above]}b" {
+        above
+    } else {
+        below
+    }
+}
+
+/// The letter a semitone below a black key (its sharp spelling) or above it (its flat one).
+priv fn flat_side(root: u64, above: bool) -> u64 {
+    let target = if above { (root + 1) % 12 } else { (root + 11) % 12 }
+    for l in 0..7u64 {
+        if LETTER_PC[l] == target {
+            return l
+        }
+    }
+    0
+}
+
+/// The root as written in this scale.
+pub fn spell_root(root: u64, scale: u64) -> str {
+    named(root, scale, root_letter(root, scale), 0)
+}
+
+/// A pitch class as written in the key: scale notes by their degree, others by NOTE_NAMES.
+pub fn spell_note(root: u64, scale: u64, pc: u64) -> str {
+    let i = interval(root, pc)
+    if ((scale_mask(scale) >> i) & 1) == 1 {
+        named(root, scale, root_letter(root, scale), i)
+    } else {
+        NOTE_NAMES[pc].clone()
+    }
+}
+
+/// The scale's notes as written in the key, from the root, in order.
+pub fn spelled_notes(root: u64, scale: u64) -> Vec<str> {
+    let m = scale_mask(scale)
+    let letter = root_letter(root, scale)
+    let out: Vec<str> = []
+    for i in 0..12u64 {
+        if ((m >> i) & 1) == 1 {
+            out.push(named(root, scale, letter, i))
+        }
+    }
+    out
+}
+
+/// The scale's intervals, from the root, in order.
+pub fn scale_intervals(scale: u64) -> Vec<u64> {
+    let m = scale_mask(scale)
+    let out: Vec<u64> = []
+    for i in 0..12u64 {
+        if ((m >> i) & 1) == 1 {
+            out.push(i)
+        }
+    }
+    out
+}
+
+/// The root chord's symbol with the root written as in the key: "Dbmaj7" rather than "C#maj7".
+pub fn spelled_chord(root: u64, scale: u64) -> str {
+    "${spell_root(root, scale)}${chord_suffix(scale)}"
+}
+
+// --- Harmonization: the chord on each degree of a seven-note scale, in stacked thirds. ---
+
+const ROMANS: [str; 7] = ["I", "II", "III", "IV", "V", "VI", "VII"]
+const MAJOR_STEPS: [u64; 7] = [0, 2, 4, 5, 7, 9, 11]
+
+/// True when the scale has seven notes, so each degree has a chord in thirds.
+pub fn harmonizable(scale: u64) -> bool {
+    note_count(scale) == 7
+}
+
+/// The interval above the degree's own note of the note `k` scale steps up.
+priv fn stacked(iv: Vec<u64>, d: u64, k: u64) -> u64 {
+    let n = iv.len()
+    let from = iv[d % n]
+    let to = iv[(d + k) % n]
+    (to + 12 - from) % 12
+}
+
+/// Chord quality from its third, fifth and seventh (seventh 0: a triad).
+pub fn quality(third: u64, fifth: u64, seventh: u64) -> str {
+    let triad = if third == 4 && fifth == 7 {
+        ""
+    } else if third == 3 && fifth == 7 {
+        "m"
+    } else if third == 3 && fifth == 6 {
+        "dim"
+    } else if third == 4 && fifth == 8 {
+        "+"
+    } else if third == 4 && fifth == 6 {
+        "(b5)"
+    } else if third == 3 && fifth == 8 {
+        "m(#5)"
+    } else if third == 2 {
+        "sus2"
+    } else {
+        "sus4"
+    }
+    if seventh == 0 {
+        return triad
+    }
+    if third == 4 && fifth == 7 {
+        if seventh == 11 { "maj7" } else if seventh == 10 { "7" } else { "6" }
+    } else if third == 3 && fifth == 7 {
+        if seventh == 11 { "m(maj7)" } else if seventh == 10 { "m7" } else { "m6" }
+    } else if third == 3 && fifth == 6 {
+        if seventh == 10 { "m7b5" } else if seventh == 9 { "dim7" } else { "dim(maj7)" }
+    } else if third == 4 && fifth == 8 {
+        if seventh == 11 { "maj7#5" } else { "7#5" }
+    } else if third == 4 && fifth == 6 {
+        if seventh == 10 { "7b5" } else { "maj7b5" }
+    } else {
+        let sev = if seventh == 10 { "7" } else if seventh == 11 { "maj7" } else { "6" }
+        "${triad}${sev}"
+    }
+}
+
+/// Pitch class of the chord on degree `d` (0 = I).
+pub fn harm_root(root: u64, scale: u64, d: u64) -> u64 {
+    let iv = scale_intervals(scale)
+    (root + iv[d % iv.len()]) % 12
+}
+
+/// Chord symbol on degree `d`, written in the key: "Dm7", "Bm7b5", "Ebmaj7#5".
+pub fn harm_chord(root: u64, scale: u64, d: u64, seventh: bool) -> str {
+    let iv = scale_intervals(scale)
+    let t3 = stacked(iv, d, 2)
+    let t5 = stacked(iv, d, 4)
+    let t7 = if seventh { stacked(iv, d, 6) } else { 0 }
+    let names = spelled_notes(root, scale)
+    "${names[d % names.len()]}${quality(t3, t5, t7)}"
+}
+
+/// Roman numeral of degree `d` with its quality: "IIm7", "bVImaj7", "VIIdim".
+pub fn harm_roman(scale: u64, d: u64, seventh: bool) -> str {
+    let iv = scale_intervals(scale)
+    let k = d % 7
+    let at = iv[k]
+    let acc = if at + 1 == MAJOR_STEPS[k] { "b" } else if at == MAJOR_STEPS[k] + 1 { "#" } else { "" }
+    let t3 = stacked(iv, d, 2)
+    let t5 = stacked(iv, d, 4)
+    let t7 = if seventh { stacked(iv, d, 6) } else { 0 }
+    "${acc}${ROMANS[k]}${quality(t3, t5, t7)}"
+}
+
+/// Intervals above the degree's note of its chord tones: root, third, fifth and (optionally) seventh.
+pub fn harm_tones(scale: u64, d: u64, seventh: bool) -> Vec<u64> {
+    let iv = scale_intervals(scale)
+    let out: Vec<u64> = [0u64, stacked(iv, d, 2), stacked(iv, d, 4)]
+    if seventh {
+        out.push(stacked(iv, d, 6))
+    }
+    out
+}
+
+/// True when pitch class `pc` belongs to the chord on degree `d`.
+pub fn in_harm(root: u64, scale: u64, d: u64, seventh: bool, pc: u64) -> bool {
+    let r = harm_root(root, scale, d)
+    for t in harm_tones(scale, d, seventh) {
+        if (r + t) % 12 == pc {
+            return true
+        }
+    }
+    false
+}
+
+// --- Parent scale: a mode has the same notes as another scale started on another degree. ---
+
+/// The modes of the major scale (I..VII), of the melodic and harmonic minors, and of the
+/// major pentatonic, each list in degree order.
+priv fn mode_family(k: u64) -> Vec<u64> {
+    match k {
+        0 => [8u64, 5, 9, 10, 6, 11, 12]
+        1 => [13u64, 14, 15, 16, 17, 18, 19]
+        2 => [20u64, 21, 22, 23, 24, 25, 26]
+        _ => [2u64, 54, 58, 52, 3]
+    }
+}
+
+const PARENT_NAMES: [str; 4] = ["mayor", "menor melódica", "menor armónica", "penta mayor"]
+
+/// Family (0..3) times 16 plus the degree of a scale among the modes above, or NONE.
+priv fn mode_of(scale: u64) -> u64 {
+    let sc = if scale == 0 { 8 } else if scale == 1 { 11 } else { scale }
+    for k in 0..4u64 {
+        let list = mode_family(k)
+        for d in 0..list.len() {
+            if list[d] == sc {
+                return k * 16 + d
+            }
+        }
+    }
+    NONE
+}
+
+/// Ordinal for a degree: "2.º".
+priv fn ordinal(d: u64) -> str {
+    "${d + 1}.º"
+}
+
+/// One line on where the scale comes from: its relative or the scale it is a mode of.
+/// Empty for scales outside these families.
+pub fn parent_text(root: u64, scale: u64) -> str {
+    let code = mode_of(scale)
+    if code == NONE {
+        return ""
+    }
+    let k = code / 16
+    let d = code % 16
+    let list = mode_family(k)
+    let parent = list[0]
+    let piv = scale_intervals(parent)
+    let proot = (root + 12 - piv[d]) % 12
+    let pname = "${spell_root(proot, parent)} ${PARENT_NAMES[k]}"
+    if k == 0 && d == 0 {
+        let rel = (root + 9) % 12
+        "Relativa menor: ${spell_root(rel, 11)} menor, con las mismas notas."
+    } else if k == 0 && d == 5 {
+        "Relativa mayor: ${pname}. Es su 6.º grado: mismas notas, otro centro."
+    } else if k == 3 && d == 0 {
+        "Relativa menor: ${spell_root((root + 9) % 12, 3)} penta menor, con las mismas notas."
+    } else if k == 3 && d == 4 {
+        "Relativa mayor: ${pname}, con las mismas notas."
+    } else if d == 0 {
+        "Cada grado de esta escala da un modo: el ${ordinal(4)} es ${spell_root((root + scale_intervals(parent)[4]) % 12, list[4])} ${SCALE_NAMES[list[4]]}."
+    } else if k == 3 {
+        "Mismas notas que ${pname}: es su ${ordinal(d)} modo."
+    } else {
+        "Mismas notas que ${pname}: es su ${ordinal(d)} grado."
+    }
+}
+
+test "step formulas" {
+    assert step_formula(0) == "T  T  sT  T  T  T  sT"
+    assert step_formula(5) == "T  sT  T  T  T  sT  T"
+    assert step_formula(3) == "T+sT  T  T  T+sT  T"
+    assert step_formula(20) == "T  sT  T  T  sT  T+sT  sT"
+    assert note_count(43) == 12
+}
+
+test "characteristic notes" {
+    assert char_note(10) == 6
+    assert char_note(6) == 10
+    assert char_note(5) == 9
+    assert char_note(9) == 1
+    assert char_note(12) == 6
+    assert avoid_note(12) == 1
+    assert char_note(48) == NONE
+}
+
+test "spelling by key" {
+    assert spell_root(1, 0) == "Db"
+    assert spell_root(6, 0) == "F#"
+    assert spell_root(1, 3) == "C#"
+    assert spelled_notes(6, 0)[6] == "E#"
+    assert spelled_notes(1, 0)[3] == "Gb"
+    assert spelled_notes(7, 4)[3] == "Db"
+    assert spelled_notes(2, 1)[5] == "Bb"
+    assert spelled_notes(0, 9)[1] == "Db"
+    assert spelled_chord(1, 0) == "Dbmaj7"
+    assert spell_note(1, 0, 6) == "Gb"
+    assert spell_note(0, 0, 6) == "F#"
+}
+
+test "harmonization" {
+    assert harmonizable(0)
+    assert !harmonizable(3)
+    assert harm_chord(0, 0, 0, true) == "Cmaj7"
+    assert harm_chord(0, 0, 1, true) == "Dm7"
+    assert harm_chord(0, 0, 4, true) == "G7"
+    assert harm_chord(0, 0, 6, true) == "Bm7b5"
+    assert harm_chord(0, 0, 6, false) == "Bdim"
+    assert harm_roman(0, 1, true) == "IIm7"
+    assert harm_roman(1, 2, true) == "bIIImaj7"
+    assert harm_chord(9, 20, 0, true) == "Am(maj7)"
+    assert harm_chord(9, 20, 2, true) == "Cmaj7#5"
+    assert harm_chord(9, 20, 4, true) == "E7"
+    assert harm_chord(9, 20, 6, true) == "G#dim7"
+    assert in_harm(0, 0, 4, true, 5)
+    assert !in_harm(0, 0, 4, true, 0)
+}
+
+test "parent scales" {
+    assert parent_text(2, 5) == "Mismas notas que C mayor: es su 2.º grado."
+    assert parent_text(0, 0) == "Relativa menor: A menor, con las mismas notas."
+    assert parent_text(9, 1) == "Relativa mayor: C mayor. Es su 6.º grado: mismas notas, otro centro."
+    assert parent_text(4, 24) == "Mismas notas que A menor armónica: es su 5.º grado."
+    assert parent_text(9, 3) == "Relativa mayor: C penta mayor, con las mismas notas."
+    assert parent_text(4, 58) == "Mismas notas que C penta mayor: es su 3.º modo."
+    assert parent_text(0, 48) == ""
+}

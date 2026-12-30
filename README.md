@@ -8,7 +8,7 @@ Una app de escritorio para practicar bajo: escalas, grooves, walking, slap y oí
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![Hecha en Blood](https://img.shields.io/badge/hecha%20en-Blood-c2410c)
-![Escalas](https://img.shields.io/badge/escalas-58-f0a430)
+![Escalas](https://img.shields.io/badge/escalas-59-f0a430)
 ![Bajo de 4, 5 y 6 cuerdas](https://img.shields.io/badge/bajo-4%20%C2%B7%205%20%C2%B7%206%20cuerdas-40d0c4)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3da639)](LICENSE)
 
@@ -22,7 +22,7 @@ Bajo Studio muestra el mástil completo, hasta el traste 15, y marca qué tocar 
 
 | Modo | Para qué sirve |
 |---|---|
-| **Escalas** | 58 escalas en 8 familias y 5 posiciones por escala. Las recorrés subiendo, bajando, de ida y vuelta, en una octava o en arpegio. Podés ver los nombres de las notas, los grados o los dedos sugeridos. |
+| **Escalas** | 59 escalas en 8 familias y 5 posiciones por escala. Las recorrés subiendo, bajando, de ida y vuelta, en una octava, en arpegio, con sus inversiones, a lo largo de una sola cuerda o en dos octavas. Podés ver los nombres de las notas, los grados o los dedos sugeridos. Cada escala muestra su fórmula en tonos y semitonos, su nota característica, de qué escala sale (o su relativa) y los acordes de cada grado, y puede sonar con un fondo de acorde y batería para improvisar. |
 | **Grooves** | Rock, soul, funk, blues y reggae en semicorcheas, sobre seis progresiones: un acorde, blues de 12 compases, I–IV–V, I–V–vi–IV, ii–V–I e i–bIII–iv–V. El mástil resalta la forma de la mano en cada acorde. |
 | **Walking** | Walking bass sobre formas de jazz: ii–V–I, ii–V–i menor, blues de jazz, rhythm changes, Autumn Leaves, I–vi–ii–V y una progresión propia de 4 compases que armás eligiendo grado y tipo de acorde. La línea puede ir en 2, en arpegio, por escala (bajando o subiendo para llegar a un paso del acorde siguiente), cromática, con notas guía (3.ª y 7.ª) o **mixta**: el 1 cae en el acorde y el 4 lo anticipa, con un tipo de aproximación distinto en cada compás (cromática, desde la quinta del acorde que viene, desde la escala, doble cromática o rodeo), y los acordes que se repiten se atacan por la 3.ª. La acompaña una batería de swing. |
 | **Slap** | 30 ejercicios en dos niveles: fundamentos (pulgar, octavas, ghost notes), técnicas (ligados, slides, doble pulgar, mano izquierda) y estilos (funk, disco). La grilla tiene un color por técnica. |
@@ -33,6 +33,7 @@ Y además:
 
 - Bajo de 4 cuerdas (E A D G), 5 (B E A D G) o 6 (B E A D G C).
 - Las 12 tónicas y las escalas que existen, de las básicas a las más raras. Hay pentatónicas y blues, los siete modos griegos, los modos de la menor melódica y de la menor armónica, escalas exóticas (húngaras, napolitanas, persa, enigmática), simétricas (tonos enteros, disminuidas, aumentada), bebop y escalas orientales (hirajoshi, in sen, pelog y otras).
+- Las notas se escriben según la tonalidad: Db mayor lleva Gb y no F#, y F# mayor lleva E#.
 - Los grados se escriben como corresponde en cada escala (#4 en la lidia, #2 y #5 en la alterada, bb7 en la ultralocria) y el acorde de la escala sale con su nombre: maj7#5, m7b5, dim7, 7sus4...
 - Tablatura de todo el ejercicio debajo del mástil, en todos los modos menos Oído y Afinador.
 - Batería sintetizada en Grooves, Walking y Slap: rock, funk, shuffle, bossa, reggae (one drop), disco y swing. En «Auto» sigue al estilo del groove, en Walking toca swing y en Slap, funk.
@@ -114,7 +115,8 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 
 | Archivo | Qué hay |
 |---|---|
-| `theory.blood` | Notas, afinaciones, las 58 escalas con sus familias, posiciones, patrones, grados y acordes. |
+| `theory.blood` | Notas, afinaciones, las 59 escalas con sus familias, posiciones, patrones, grados y acordes. |
+| `modal.blood` | Fórmula en tonos y semitonos, nota característica, nombres de las notas según la tonalidad, armonización por grados y escala madre de cada modo. |
 | `groove.blood` | Grooves en semicorcheas, swing y subida de tempo. |
 | `progression.blood` | Progresiones y la nota de cada grado sobre cada acorde. |
 | `slap.blood` | Los 30 ejercicios de slap, sus técnicas y sus consejos. |
@@ -127,7 +129,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 | `synth.blood` | El sintetizador: notas de bajo, golpes de slap y el clic del metrónomo. |
 | `prefs.blood` | Lectura y guardado de preferencias. |
 | `main.blood` | Estado, interfaz y reproducción. |
-| `audio_win.c` | Mezclador de audio con waveOut (bajo, metrónomo y ocho voces de batería), la captura del micrófono con waveIn (con detección de ataques y reloj de alta precisión) y la entrada MIDI con midiIn y el ícono de la ventana. |
+| `audio_win.c` | Mezclador de audio con waveOut (bajo, acorde de fondo, metrónomo y ocho voces de batería), la captura del micrófono con waveIn (con detección de ataques y reloj de alta precisión) y la entrada MIDI con midiIn y el ícono de la ventana. |
 | `tools/` | Compilación, empaquetado, el logo (`logo.ps1`) y el que incrusta el ícono en el `.exe` (`seticon.c`). |
 
 El sonido se sintetiza en Blood y el C lo mezcla y lo manda a la placa de sonido en bloques de 10 ms. El C también captura el micrófono y el MIDI; la detección de altura y el análisis de tiempo se hacen en Blood.

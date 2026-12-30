@@ -39,6 +39,7 @@ extern service BassAudio {
     fn midi_open(i: i32) -> i32 = "bass_midi_open"
     fn midi_close() -> i32 = "bass_midi_close"
     fn midi_read(mut out: [i64]) -> i32 = "bass_midi_read"
+    fn pad(samples: [i16]) -> i32 = "bass_audio_pad"
 }
 
 @derive(Copy, Eq)
@@ -93,6 +94,10 @@ pub enum Msg {
     MidiDevice(u64)
     MidiEcho
     MidiPoll(u64)
+    Backing(u64)
+    HarmPick(u64)
+    HarmSeventh(u64)
+    ToggleChar
 }
 
 @derive(Copy)
@@ -164,7 +169,14 @@ pub struct State {
     midi_last: u64 = 0
     midi_vel: u64 = 0
     midi_echo: bool = true
-    midi_gen: u64 = 0    // Ticks played since Play, after the count-in: bars and beats for the metronome.
+    midi_gen: u64 = 0
+    // Scale mode: backing (BACKING_NAMES), the degree whose chord is lit (NONE: none), chords
+    // with seventh (1) or triads (0), and whether the characteristic note is marked.
+    backing: u64 = 0
+    harm_sel: u64 = 99
+    harm_sev: u64 = 1
+    show_char: bool = false
+    // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
     loops: u64 = 0
@@ -300,7 +312,12 @@ fn note_label(s: State, string: u64, fret: u64, lo: u64) -> str {
     if s.view == 2 && in_window(fret, lo) {
         return "${finger(fret, lo)}"
     }
-    NOTE_NAMES[pc].clone()
+    // Scales and ear training write each note as the key does (Db major has Gb, not F#).
+    if s.mode == MODE_SCALES || s.mode == MODE_EAR {
+        spell_note(s.root, s.scale, pc)
+    } else {
+        NOTE_NAMES[pc].clone()
+    }
 }
 
 fn notes_of(s: State) -> Vec<NotePos> {
@@ -513,6 +530,9 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let small = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let body = v.style(ui.Style { color: .Some(cream) })
     let mono = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_MONO), color: .Some(cream) })
+    // The characteristic note in the scale's note list.
+    let accent = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_MONO), color: .Some(amber_hi) })
+    let accent_small = v.style(ui.Style { color: .Some(amber_hi), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) })
     let wood_top = ui.Color.srgb(74u8, 50u8, 34u8, 1.0)
     let wood_bottom = ui.Color.srgb(52u8, 34u8, 24u8, 1.0)
     let board_style = v.style(ui.Style { radius: 8.0, clip_children: true, gradient: .Some(ui.Gradient { from: wood_top, to: wood_bottom, vertical: true }), shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.45 })
@@ -541,6 +561,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let pill_in = v.style(ui.Style { bg: .Some(cream), hover_bg: .Some(ui.Color.srgb(255u8, 250u8, 238u8, 1.0)), color: .Some(ink), ..pill })
     let pill_out = v.style(ui.Style { bg: .Some(cream.with_alpha(0.16)), hover_bg: .Some(cream.with_alpha(0.3)), color: .Some(cream.with_alpha(0.6)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), shadow_alpha: 0.0, ..pill })
     let pill_play = v.style(ui.Style { bg: .Some(teal), color: .Some(ink), scale: 1.18, shadow_blur: 10.0, shadow_alpha: 0.6, ..pill })
+    // The characteristic note: a scale note ringed in amber.
+    let pill_char = v.style(ui.Style { bg: .Some(cream), hover_bg: .Some(ui.Color.srgb(255u8, 250u8, 238u8, 1.0)), border_w: 2.0, border: .Some(amber), color: .Some(ink), ..pill })
     // Tuner: the big note and the cents meter (21 cells of 5 cents).
     let big_note = v.style(ui.Style { font: ui.Font.sized(44.0, ui.FACE_SEMIBOLD), color: .Some(cream) })
     let cell = ui.Style { radius: 3.0, animate: true }
@@ -556,6 +578,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let sw_in = v.style(ui.Style { bg: .Some(cream), ..sw })
     let sw_out = v.style(ui.Style { bg: .Some(cream.with_alpha(0.25)), ..sw })
     let sw_play = v.style(ui.Style { bg: .Some(teal), ..sw })
+    let sw_char = v.style(ui.Style { bg: .Some(cream), border_w: 2.0, border: .Some(amber), ..sw })
     let sw_pop = v.style(ui.Style { bg: .Some(rose), ..sw })
     let sw_lig = v.style(ui.Style { bg: .Some(violet), ..sw })
     let sw_mute = v.style(ui.Style { bg: .Some(cream.with_alpha(0.45)), ..sw })
@@ -618,6 +641,12 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let target_pc = if s.ear_string != NONE { pitch_class(s.inst, s.ear_string, s.ear_fret) } else { 0 }
     let group = slap_group(s.slap_cat)
     let fam = scale_family(s.scale)
+    // Scale mode: a chord of the harmonization picked, and the characteristic note shown.
+    let scales = s.mode == MODE_SCALES
+    let harm_on = scales && s.harm_sel != NONE && harmonizable(s.scale)
+    let hroot = if harm_on { harm_root(s.root, s.scale, s.harm_sel) } else { 0 }
+    let charn = char_note(s.scale)
+    let mark_char = scales && s.show_char && charn != NONE
 
     v.col("app", ui.Box { h: .Fill, style: app_style }) { mut v =>
         // Top bar: where you are (the four practice modes) and what is global (sound).
@@ -637,6 +666,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             // Walking follows its form, not the scale, so the summary names the form.
             if walk {
                 v.text("key", "${NOTE_NAMES[s.root]} · ${WALK_PROGS[s.walk_prog]}", strong)
+            } else if scales || ear {
+                v.text("key", "${spell_root(s.root, s.scale)} ${SCALE_NAMES[s.scale]}", strong)
             } else if !tuner {
                 v.text("key", "${NOTE_NAMES[s.root]} ${SCALE_NAMES[s.scale]}", strong)
             }
@@ -663,10 +694,18 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         chip(mut v, "k1", sw_in, if s.chord || walk { "Notas del acorde" } else { "Notas del ejercicio" }, small)
                         chip(mut v, "k2", sw_out, if walk { "Aproximación" } else { "Resto de la escala" }, small)
                         chip(mut v, "k3", sw_play, "Suena ahora", small)
+                    } else if harm_on {
+                        chip(mut v, "k0", sw_root, "Tónica de ${harm_chord(s.root, s.scale, s.harm_sel, s.harm_sev == 1)}", small)
+                        chip(mut v, "k1", sw_in, "Notas del acorde", small)
+                        chip(mut v, "k2", sw_out, "Resto de la escala", small)
+                        chip(mut v, "k3", sw_play, "Suena ahora", small)
                     } else {
                         chip(mut v, "k0", sw_root, "Tónica", small)
                         chip(mut v, "k1", sw_in, if s.chord { "Notas del acorde" } else { "En la posición" }, small)
                         chip(mut v, "k2", sw_out, if s.chord { "Resto de la escala" } else { "Fuera de la posición" }, small)
+                        if mark_char {
+                            chip(mut v, "k4", sw_char, "Característica", small)
+                        }
                         chip(mut v, "k3", sw_play, "Suena ahora", small)
                     }
                     v.space()
@@ -702,8 +741,12 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                                 if pc == croot { pill_root } else if in_chord { pill_in } else { pill_out }
                                             } else if rhythm {
                                                 if !in_shape { pill_out } else if pc == croot { pill_root } else { pill_in }
+                                            } else if harm_on {
+                                                if pc == hroot { pill_root } else if in_harm(s.root, s.scale, s.harm_sel, s.harm_sev == 1, pc) { pill_in } else { pill_out }
                                             } else if pc == s.root {
                                                 pill_root
+                                            } else if mark_char && interval(s.root, pc) == charn && (in_window(f, lo) || s.chord) {
+                                                pill_char
                                             } else if s.chord && !ear && !is_chord_tone(s.root, s.scale, pc) {
                                                 pill_out
                                             } else if in_window(f, lo) {
@@ -815,14 +858,68 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             label(mut v, "Patrón", muted)
                             segs(mut v, "pattern", PATTERN_NAMES, s.pattern, look) { i => Msg.Pattern(i) }
                         }
+                        // Each note over its degree; the characteristic one in amber.
                         v.row("info", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                             label(mut v, "Notas", muted)
-                            v.col("o_info", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
-                                v.text("notes", scale_notes(s.root, s.scale), mono)
-                                v.text("degrees", scale_degrees(s.scale), small)
+                            let names = spelled_notes(s.root, s.scale)
+                            let ivs = scale_intervals(s.scale)
+                            v.row("o_info", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                                for k in 0..names.len() {
+                                    let is_char = ivs[k] == charn
+                                    v.col("n${k}", ui.Box { w: .Fixed { pt: 40.0 }, gap: 2.0, align: .Center }) { mut v =>
+                                        v.text("n", names[k].clone(), if is_char { accent } else { mono })
+                                        v.text("d", degree_name(s.scale, ivs[k]), if is_char { accent_small } else { small })
+                                    }
+                                }
                             }
-                            v.spacer("g", .Fixed { pt: 24.0 }, .Fixed { pt: 4.0 })
-                            v.text("chord", "Acorde de la escala: ${chord_name(s.root, s.scale)}", strong)
+                            v.spacer("g", .Fixed { pt: 16.0 }, .Fixed { pt: 4.0 })
+                            v.text("chord", "Acorde de la escala: ${spelled_chord(s.root, s.scale)}", strong)
+                        }
+                        v.row("r_formula", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                            label(mut v, "Fórmula", muted)
+                            v.text("f", step_formula(s.scale), mono)
+                            v.spacer("g", .Fixed { pt: 16.0 }, .Fixed { pt: 4.0 })
+                            if charn != NONE {
+                                v.button_styled("char", "Nota característica: ${degree_name(s.scale, charn)}", if s.show_char { btn_on } else { btn_quiet }, Msg.ToggleChar)
+                            }
+                        }
+                        let avoid = avoid_note(s.scale)
+                        let rel = parent_text(s.root, s.scale)
+                        if charn != NONE || rel != "" {
+                            v.row("r_rel", ui.Box { gap: 12.0 }) { mut v =>
+                                label(mut v, "", muted)
+                                let parts = if charn == NONE {
+                                    rel
+                                } else if avoid == NONE {
+                                    "La ${degree_name(s.scale, charn)} le da su color. ${rel}"
+                                } else {
+                                    "La ${degree_name(s.scale, charn)} le da su color; la ${degree_name(s.scale, avoid)} va solo de paso sobre el acorde. ${rel}"
+                                }
+                                v.text("rel", parts, body)
+                            }
+                        }
+                        // The chord on each degree; a tap sounds it and lights it on the neck.
+                        if harmonizable(s.scale) {
+                            v.row("r_harm", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                                label(mut v, "Acordes", muted)
+                                segs(mut v, "sev", ["Tríadas", "Con séptima"], s.harm_sev, look) { i => Msg.HarmSeventh(i) }
+                            }
+                            v.row("r_harm2", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                                label(mut v, "", muted)
+                                v.row("chords", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+                                    for d in 0..7u64 {
+                                        v.col("h${d}", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+                                            v.text("r", harm_roman(s.scale, d, s.harm_sev == 1), small)
+                                            v.button_styled("b", harm_chord(s.root, s.scale, d, s.harm_sev == 1), if s.harm_sel == d { btn_on } else { btn_quiet }, Msg.HarmPick(d))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        v.row("r_backing", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                            label(mut v, "Fondo", muted)
+                            segs(mut v, "backing", BACKING_NAMES, s.backing, look) { i => Msg.Backing(i) }
+                            v.text("bt", if s.backing == 0 { "Para improvisar: suena el acorde de la escala en cada compás." } else { "Tocá la escala sobre el acorde y escuchá su color." }, small)
                         }
                     }
                 }
@@ -1295,6 +1392,54 @@ fn load_drums() needs { BassAudio } {
     }
 }
 
+/// A chord on the backing voice: the root in the third octave, the other tones above it.
+fn play_chord(s: State, root: u64, tones: Vec<u64>, len: f32) needs { BassAudio } {
+    if !s.sound {
+        return
+    }
+    let base = 48 + root
+    let midis: Vec<u64> = []
+    for t in tones {
+        midis.push(base + t)
+    }
+    let _ = BassAudio.pad(pad_chord(midis, len, 0.32))
+}
+
+/// A few silent samples, to cut the backing chord short.
+fn silence() -> Vec<i16> {
+    let out: Vec<i16> = []
+    for _ in 0..64u64 {
+        out.push(0)
+    }
+    out
+}
+
+/// The scale mode's backing on each beat: the scale's chord on the 1, and a simple kit.
+fn backing_beat(s: State) needs { BassAudio } {
+    if s.mode != MODE_SCALES || s.backing == 0 || !s.sound {
+        return
+    }
+    let n = meter_beats(s.meter)
+    let pos = s.ticks % n
+    if pos == 0 {
+        let bar = beat_seconds(s.bpm) * n.to_f32()
+        let tones: Vec<u64> = []
+        for i in 0..12u64 {
+            if ((chord_mask(s.scale) >> i) & 1) == 1 {
+                tones.push(i)
+            }
+        }
+        play_chord(s, s.root, tones, std.f32.min(bar, 2.9))
+    }
+    // "Con huecos" also silences the kit, as in the grooves.
+    if s.backing == 2 && !gap_bar(s.click_mode, s.ticks / n) {
+        load_drums()
+        for d in beat_drums(s.meter, pos) {
+            let _ = BassAudio.drum(d.piece.to_i32(), d.gain.to_i32())
+        }
+    }
+}
+
 /// A single note outside the running pattern (a tap on the neck, a tone preview, ear training).
 fn pluck(s: State, midi: u64, len: f32) needs { BassAudio } {
     if s.mode == MODE_SLAP {
@@ -1336,6 +1481,7 @@ fn sound_step(s: State) needs { BassAudio } {
     let notes = notes_of(s)
     if s.step < notes.len() {
         metronome(s, click_kind(s.click_mode, s.meter, s.ticks))
+        backing_beat(s)
         let len = std.f32.min(beat_seconds(s.bpm) * 0.95, 1.5)
         play_pcm(s, bass_note(notes[s.step].midi, len, s.tone, 0.8))
     }
@@ -1573,6 +1719,8 @@ fn prefs_of(s: State) -> Prefs {
         lat_ms: s.lat_us / 1000
         midi_dev: s.midi_dev
         midi_echo: s.midi_echo
+        backing: s.backing
+        show_char: s.show_char
     }
 }
 
@@ -1608,6 +1756,8 @@ fn state_from(p: Prefs, seed: u64) -> State {
         lat_us: p.lat_ms * 1000
         midi_dev: p.midi_dev
         midi_echo: p.midi_echo
+        backing: p.backing
+        show_char: p.show_char
         seed: seed
     }
 }
@@ -1623,16 +1773,19 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         .Root(i) => {
             s.root = i
             s.step = 0
+            s.harm_sel = NONE
             reset_ear(mut s)
         }
         .Scale(i) => {
             s.scale = i
             s.step = 0
+            s.harm_sel = NONE
             reset_ear(mut s)
         }
         .ScaleFamily(f) => {
             s.scale = family_scales(f)[0]
             s.step = 0
+            s.harm_sel = NONE
             reset_ear(mut s)
         }
         .ScalePick(i) => {
@@ -1640,6 +1793,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             if i < list.len() {
                 s.scale = list[i]
                 s.step = 0
+                s.harm_sel = NONE
                 reset_ear(mut s)
             }
         }
@@ -1892,6 +2046,22 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             reset_ear(mut s)
         }
         .ToggleChord => s.chord = !s.chord
+        .Backing(i) => {
+            s.backing = i
+            if i == 0 {
+                let _ = BassAudio.pad(silence())
+            }
+        }
+        .HarmPick(d) => {
+            if s.harm_sel == d {
+                s.harm_sel = NONE
+            } else {
+                s.harm_sel = d
+                play_chord(s, harm_root(s.root, s.scale, d), harm_tones(s.scale, d, s.harm_sev == 1), 1.6)
+            }
+        }
+        .HarmSeventh(i) => s.harm_sev = i
+        .ToggleChar => s.show_char = !s.show_char
         .Slower => {
             if s.bpm > 40 {
                 s.bpm -= 10

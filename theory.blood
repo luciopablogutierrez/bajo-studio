@@ -6,13 +6,13 @@ pub const NOTE_NAMES: [str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "A
 /// Interval names from the root, by semitone.
 pub const DEGREE_NAMES: [str; 12] = ["1", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7"]
 
-pub const SCALE_NAMES: [str; 58] = ["Mayor", "Menor", "Penta mayor", "Penta menor", "Blues", "Dórica", "Mixolidia", "Blues mayor", "Jónica", "Frigia", "Lidia", "Eólica", "Locria", "Menor melódica", "Dórica b2", "Lidia aumentada", "Lidia dominante", "Mixolidia b6", "Locria #2", "Alterada", "Menor armónica", "Locria #6", "Jónica #5", "Dórica #4", "Frigia dominante", "Lidia #2", "Ultralocria", "Mayor armónica", "Doble armónica", "Húngara menor", "Húngara mayor", "Napolitana menor", "Napolitana mayor", "Persa", "Enigmática", "Árabe", "Española 8 notas", "Tonos enteros", "Disminuida T-S", "Disminuida S-T", "Aumentada", "Tritono", "Prometeo", "Cromática", "Bebop dominante", "Bebop mayor", "Bebop dórica", "Bebop menor", "Hirajoshi", "In sen", "Iwato", "Kumoi", "Yo", "Pelog", "Egipcia", "China", "Oriental", "Penta dominante"]
+pub const SCALE_NAMES: [str; 59] = ["Mayor", "Menor", "Penta mayor", "Penta menor", "Blues", "Dórica", "Mixolidia", "Blues mayor", "Jónica", "Frigia", "Lidia", "Eólica", "Locria", "Menor melódica", "Dórica b2", "Lidia aumentada", "Lidia dominante", "Mixolidia b6", "Locria #2", "Alterada", "Menor armónica", "Locria #6", "Jónica #5", "Dórica #4", "Frigia dominante", "Lidia #2", "Ultralocria", "Mayor armónica", "Doble armónica", "Húngara menor", "Húngara mayor", "Napolitana menor", "Napolitana mayor", "Persa", "Enigmática", "Árabe", "Española 8 notas", "Tonos enteros", "Disminuida T-S", "Disminuida S-T", "Aumentada", "Tritono", "Prometeo", "Cromática", "Bebop dominante", "Bebop mayor", "Bebop dórica", "Bebop menor", "Hirajoshi", "In sen", "Iwato", "Kumoi", "Yo", "Pelog", "Egipcia", "China", "Oriental", "Penta dominante", "Man Gong"]
 
 /// Bit i is set when the interval of i semitones belongs to the scale (same order as SCALE_NAMES).
-pub const SCALE_MASKS: [u64; 58] = [2741, 1453, 661, 1193, 1257, 1709, 1717, 669, 2741, 1451, 2773, 1453, 1387, 2733, 1707, 2901, 1749, 1461, 1389, 1371, 2477, 1643, 2869, 1741, 1459, 2777, 859, 2485, 2483, 2509, 1753, 2475, 2731, 2419, 3411, 1397, 1403, 1365, 2925, 1755, 2457, 1235, 1621, 4095, 3765, 2997, 1725, 1965, 397, 1187, 1123, 653, 677, 395, 1189, 2257, 1651, 1173]
+pub const SCALE_MASKS: [u64; 59] = [2741, 1453, 661, 1193, 1257, 1709, 1717, 669, 2741, 1451, 2773, 1453, 1387, 2733, 1707, 2901, 1749, 1461, 1389, 1371, 2477, 1643, 2869, 1741, 1459, 2777, 859, 2485, 2483, 2509, 1753, 2475, 2731, 2419, 3411, 1397, 1403, 1365, 2925, 1755, 2457, 1235, 1621, 4095, 3765, 2997, 1725, 1965, 397, 1187, 1123, 653, 677, 395, 1189, 2257, 1651, 1173, 1321]
 
 /// What each scale sounds like and where it goes (same order as SCALE_NAMES).
-pub const SCALE_TIPS: [str; 58] = [
+pub const SCALE_TIPS: [str; 59] = [
     "La base de la música tonal. Va sobre acordes maj7.",
     "Menor natural (eólica): rock, pop y baladas en tono menor.",
     "Cinco notas sin semitonos: country, pop y soul.",
@@ -65,12 +65,13 @@ pub const SCALE_TIPS: [str; 58] = [
     "Pentatónica japonesa del shakuhachi.",
     "Pentatónica japonesa muy oscura.",
     "Pentatónica japonesa, menor con 6.",
-    "Pentatónica japonesa sin semitonos.",
+    "Pentatónica japonesa sin semitonos, también llamada ritusen.",
     "Gamelán de Bali y Java (aproximación temperada).",
     "Pentatónica suspendida: sin tercera.",
     "Pentatónica con #4 y 7 mayor.",
     "Con b2, b5 y b7: sonido de Medio Oriente.",
-    "Penta mayor con b7 en lugar de 6. Va sobre acordes 7."
+    "Penta mayor con b7 en lugar de 6. Va sobre acordes 7.",
+    "Pentatónica china: tercer modo de la penta mayor, menor con b6."
 ]
 
 /// Scale families, for the two-level selector. Each scale sits in exactly one.
@@ -97,7 +98,7 @@ pub fn family_scales(f: u64) -> Vec<u64> {
         4 => [27u64, 28, 29, 30, 31, 32, 33, 34, 35, 36]
         5 => [37u64, 38, 39, 40, 41, 42, 43]
         6 => [44u64, 45, 46, 47]
-        _ => [48u64, 49, 50, 51, 52, 53, 55, 56]
+        _ => [48u64, 49, 50, 51, 52, 53, 55, 56, 58]
     }
 }
 
@@ -132,7 +133,7 @@ pub fn family_labels(f: u64) -> Vec<str> {
     out
 }
 
-pub const PATTERN_NAMES: [str; 5] = ["Ascendente", "Descendente", "Sube y baja", "Una octava", "Arpegio"]
+pub const PATTERN_NAMES: [str; 8] = ["Ascendente", "Descendente", "Sube y baja", "Una octava", "Arpegio", "Una cuerda", "Dos octavas", "Inversiones"]
 
 pub const VIEW_NAMES: [str; 3] = ["Notas", "Grados", "Dedos"]
 
@@ -318,6 +319,11 @@ pub fn is_chord_tone(root: u64, scale: u64, pc: u64) -> bool {
 
 /// Chord symbol of the root chord, such as "Gm7", "Cmaj7", "D7#5" or "Bdim7".
 pub fn chord_name(root: u64, scale: u64) -> str {
+    "${NOTE_NAMES[root]}${chord_suffix(scale)}"
+}
+
+/// The root chord's quality, without its root: "m7", "maj7", "7#5", "dim7"...
+pub fn chord_suffix(scale: u64) -> str {
     let third = chord_third(scale)
     let fifth = chord_fifth(scale)
     let seventh = chord_seventh(scale)
@@ -332,7 +338,7 @@ pub fn chord_name(root: u64, scale: u64) -> str {
         let sus = if third == 5 { "sus4" } else { "sus2" }
         if seventh == 10 { "7${sus}" } else if seventh == 11 { "maj7${sus}" } else { sus }
     }
-    "${NOTE_NAMES[root]}${suffix}"
+    suffix
 }
 pub fn in_window(fret: u64, lo: u64) -> bool {
     fret >= lo && fret < lo + WINDOW
@@ -371,6 +377,15 @@ pub fn run_up(root: u64, scale: u64, inst: u64, start: u64, pos: u64) -> Vec<Not
 
 /// The notes to play, in order, for a pattern (see PATTERN_NAMES).
 pub fn pattern(root: u64, scale: u64, inst: u64, start: u64, pos: u64, kind: u64) -> Vec<NotePos> {
+    if kind == 5 {
+        return there_and_back(one_string(root, scale, inst, start))
+    }
+    if kind == 6 {
+        return there_and_back(two_octaves(root, scale, inst, start, pos))
+    }
+    if kind == 7 {
+        return inversions(root, scale, inst, start, pos)
+    }
     let up = run_up(root, scale, inst, start, pos)
     let out: Vec<NotePos> = []
     if kind == 3 || kind == 4 {
@@ -403,20 +418,85 @@ pub fn pattern(root: u64, scale: u64, inst: u64, start: u64, pos: u64, kind: u64
     out
 }
 
-/// Scale note names from the root, separated by two spaces.
-pub fn scale_notes(root: u64, scale: u64) -> str {
-    let names: str = ""
-    for i in 0..12u64 {
-        let pc = (root + i) % 12
-        if in_scale(root, scale, pc) {
-            if !names.is_empty() {
-                names.push("  ")
-            }
-            names.push(NOTE_NAMES[pc])
+/// The notes up, then back down without repeating the top one.
+priv fn there_and_back(up: Vec<NotePos>) -> Vec<NotePos> {
+    let out: Vec<NotePos> = []
+    for p in up {
+        out.push(p)
+    }
+    let n = up.len()
+    for i in 1..n {
+        out.push(up[n - 1 - i])
+    }
+    out
+}
+
+/// The scale along the start string alone, from the open string to fret 12.
+pub fn one_string(root: u64, scale: u64, inst: u64, start: u64) -> Vec<NotePos> {
+    let out: Vec<NotePos> = []
+    for f in 0..=12u64 {
+        let m = open_midi(inst, start) + f
+        if in_scale(root, scale, m % 12) {
+            out.push(NotePos { string: start, fret: f, midi: m })
         }
     }
-    names
+    out
 }
+
+/// Two octaves up from the position's opening note: each note goes on the next string up when
+/// that keeps the hand near, otherwise the hand shifts along the current string.
+pub fn two_octaves(root: u64, scale: u64, inst: u64, start: u64, pos: u64) -> Vec<NotePos> {
+    let f0 = anchor_fret(root, scale, inst, start, pos)
+    let first = open_midi(inst, start) + f0
+    let out: Vec<NotePos> = [NotePos { string: start, fret: f0, midi: first }]
+    let s = start
+    let hand = f0
+    let top = string_count(inst) - 1
+    for m in (first + 1)..=(first + 24) {
+        if !in_scale(root, scale, m % 12) {
+            continue
+        }
+        // Prefer the next string when its fret stays within a stretch behind the hand.
+        let next_ok = s < top && m >= open_midi(inst, s + 1) && m - open_midi(inst, s + 1) + 3 >= hand
+        let here = m - open_midi(inst, s)
+        if next_ok && (here > hand + 3 || here > FRETS) {
+            s += 1
+        } else if here > FRETS && s < top {
+            s += 1
+        }
+        let f = m - open_midi(inst, s)
+        if f > FRETS {
+            break
+        }
+        out.push(NotePos { string: s, fret: f, midi: m })
+        hand = f
+    }
+    out
+}
+
+/// The root chord's arpeggio in the position, then each inversion: 1-3-5-7, 3-5-7-1, 5-7-1-3...
+pub fn inversions(root: u64, scale: u64, inst: u64, start: u64, pos: u64) -> Vec<NotePos> {
+    let tones: Vec<NotePos> = []
+    for p in run_up(root, scale, inst, start, pos) {
+        if is_chord_tone(root, scale, p.midi % 12) {
+            tones.push(p)
+        }
+    }
+    let size = if chord_seventh(scale) > 0 { 4u64 } else { 3u64 }
+    let out: Vec<NotePos> = []
+    for k in 0..size {
+        if k + size <= tones.len() {
+            for j in 0..size {
+                out.push(tones[k + j])
+            }
+        }
+    }
+    if out.is_empty() {
+        return there_and_back(tones)
+    }
+    out
+}
+
 
 /// Degree names of the scale, separated by two spaces.
 pub fn scale_degrees(scale: u64) -> str {
@@ -456,9 +536,9 @@ test "four, five and six strings" {
 }
 
 test "scales" {
-    assert scale_notes(0, 0) == "C  D  E  F  G  A  B"
-    assert scale_notes(9, 1) == "A  B  C  D  E  F  G"
-    assert scale_notes(7, 4) == "G  Bb  C  C#  D  F"
+    assert spelled_notes(0, 0).len() == 7 && spelled_notes(0, 0)[3] == "F"
+    assert spelled_notes(9, 1)[2] == "C" && spelled_notes(9, 1)[6] == "G"
+    assert spelled_notes(7, 4).len() == 6 && spelled_notes(7, 4)[1] == "Bb"
     assert scale_degrees(3) == "1  b3  4  5  b7"
     assert in_scale(0, 0, 4)
     assert !in_scale(0, 0, 1)
@@ -556,7 +636,7 @@ test "rare scales are named and spelled" {
     assert chord_name(0, 38) == "Cdim7"
     assert chord_name(0, 54) == "C7sus4"
     assert chord_name(0, 44) == "C7"
-    assert scale_notes(0, 9) == "C  C#  Eb  F  G  Ab  Bb"
+    assert spelled_notes(0, 9)[5] == "Ab"
     assert scale_degrees(4) == "1  b3  4  b5  5  b7"
 }
 
@@ -566,4 +646,25 @@ test "fingers" {
     assert finger(3, 2) == 1
     assert finger(4, 2) == 2
     assert finger(6, 2) == 4
+}
+
+test "one string, two octaves and inversions" {
+    let one = one_string(0, 0, 0, 1)
+    assert one.len() == 8
+    assert one[0].fret == 0 && one[7].fret == 12
+    assert pattern(0, 0, 0, 1, 0, 5).len() == 15
+    // A major from the E string reaches fret 14 of the G string; C from the A string would
+    // need fret 17, so that one stops at the last fret.
+    assert two_octaves(0, 0, 0, 1, 0).len() < 15
+    let two = two_octaves(9, 0, 0, 0, 0)
+    assert two.len() == 15
+    assert two[14].midi == two[0].midi + 24
+    for i in 1..two.len() {
+        assert two[i].midi > two[i - 1].midi
+        assert two[i].string >= two[i - 1].string
+    }
+    let inv = inversions(0, 0, 0, 1, 0)
+    assert inv.len() % 4 == 0 && inv.len() > 0
+    assert inv[0].midi % 12 == 0
+    assert inv[4].midi % 12 == 4
 }

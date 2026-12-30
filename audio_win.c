@@ -58,6 +58,11 @@ static HANDLE bass_event = NULL;
 static WAVEHDR bass_hdr[CHUNKS];
 static int16_t bass_chunk[CHUNKS][CHUNK];
 static CRITICAL_SECTION bass_lock;
+/* Backing chord (pad): two voices that cross-fade over 40 ms when the chord changes. */
+#define PAD_FADE 1764
+static Voice pad_voice[2];
+static int pad_cur = 0;
+
 static int bass_ready = 0;
 
 static void mix_chunk(int16_t *out) {
@@ -71,6 +76,16 @@ static void mix_chunk(int16_t *out) {
             if (vo->fade > 0) {
                 x = x * vo->fade / FADE;
                 if (--vo->fade == 0) vo->pos = vo->n;
+            }
+            acc += x;
+        }
+        for (int v = 0; v < 2; v++) {
+            Voice *pv = &pad_voice[v];
+            if (pv->pos >= pv->n) continue;
+            int32_t x = pv->buf[pv->pos++];
+            if (pv->fade > 0) {
+                x = x * pv->fade / PAD_FADE;
+                if (--pv->fade == 0) pv->pos = pv->n;
             }
             acc += x;
         }
@@ -180,9 +195,30 @@ int bass_audio_stop(void) {
     }
     click_n = 0;
     click_pos = 0;
+    for (int v = 0; v < 2; v++) {
+        Voice *pv = &pad_voice[v];
+        if (pv->pos < pv->n && pv->fade == 0) pv->fade = PAD_FADE;
+    }
     for (int d = 0; d < DRUM_VOICES; d++) {
         if (drum_voice[d].kind >= 0 && drum_voice[d].fade == 0) drum_voice[d].fade = FADE;
     }
+    LeaveCriticalSection(&bass_lock);
+    return 0;
+}
+
+/* Starts a backing chord under the bass, fading out the one that is sounding. */
+int bass_audio_pad(const int16_t *samples, size_t n) {
+    if (bass_open() != 0) return -1;
+    if (n > BASS_MAX_SAMPLES) n = BASS_MAX_SAMPLES;
+    EnterCriticalSection(&bass_lock);
+    Voice *old = &pad_voice[pad_cur];
+    if (old->pos < old->n && old->fade == 0) old->fade = PAD_FADE;
+    pad_cur = 1 - pad_cur;
+    Voice *nv = &pad_voice[pad_cur];
+    memcpy(nv->buf, samples, n * sizeof(int16_t));
+    nv->n = n;
+    nv->pos = 0;
+    nv->fade = 0;
     LeaveCriticalSection(&bass_lock);
     return 0;
 }

@@ -58,6 +58,7 @@ Si no podés probar el sonido, decilo en el pull request. Así alguien más lo e
 | `groove.blood` | Grooves, swing, subida de tempo y la estructura `Hit`, que es un golpe dentro del compás. |
 | `progression.blood` | Progresiones de acordes y la nota de cada grado sobre cada acorde. |
 | `slap.blood` | Ejercicios de slap, sus técnicas, consejos y tempos sugeridos. |
+| `modal.blood` | Fórmula en tonos y semitonos, nota característica, nombres según la tonalidad, armonización y escala madre. |
 | `walk.blood` | Formas de jazz, progresión propia y el generador de líneas de walking. |
 | `drums.blood` | Batería: sonidos, patrones por estilo y el metrónomo de estudio. |
 | `tab.blood` | La tablatura en texto. |
@@ -78,14 +79,15 @@ La lógica musical vive en archivos sin interfaz ni audio, y tiene sus tests al 
 
 Las escalas están en `theory.blood`, en tres listas paralelas: `SCALE_NAMES`, `SCALE_MASKS` y `SCALE_TIPS`. Para agregar una:
 
-1. Agregala **al final** de las tres listas y subí el largo de cada una (`[str; 58]` pasa a `[str; 59]`). No reordenes las que ya existen: el número de cada escala se guarda en las preferencias y lo usan las progresiones.
+1. Agregala **al final** de las tres listas y subí el largo de cada una (`[str; 59]` pasa a `[str; 60]`). No reordenes las que ya existen: el número de cada escala se guarda en las preferencias y lo usan las progresiones.
 2. La máscara tiene un bit por cada semitono que suena, contando desde la tónica: el bit 0 es la tónica, el 1 la b2, el 2 la 2, y así hasta el 11, que es la 7. Para calcularla:
    ```powershell
    (0,2,3,5,7,9,10 | ForEach-Object { [math]::Pow(2, $_) } | Measure-Object -Sum).Sum   # dórica: 1709
    ```
 3. El consejo es una línea corta que dice cómo suena la escala o sobre qué acorde va.
 4. Sumá el número de la escala a una familia en `family_scales`. El test "every scale has a mask, a tip and one family" verifica que esté en una sola.
-5. Revisá cómo se escriben sus grados (`scale_degrees`) y el nombre de su acorde (`chord_name`). Si sale mal, ajustá `degree_name`, `chord_third`, `chord_fifth` o `chord_seventh`, y sumá el caso al test "rare scales are named and spelled".
+5. Si tiene una nota que le da el color (la #4 de la lidia, la b2 de la frigia), sumala en `char_note` de `modal.blood`. Si es un modo de otra escala, ubicala en `mode_family` para que la app diga de dónde sale.
+6. Revisá cómo se escriben sus grados (`scale_degrees`) y el nombre de su acorde (`chord_name`). Si sale mal, ajustá `degree_name`, `chord_third`, `chord_fifth` o `chord_seventh`, y sumá el caso al test "rare scales are named and spelled".
 
 ### Agregar un groove
 

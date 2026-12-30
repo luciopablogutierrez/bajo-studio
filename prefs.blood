@@ -33,6 +33,8 @@ pub struct Prefs {
     lat_ms: i64 = 0
     midi_dev: u64 = 0
     midi_echo: bool = true
+    backing: u64 = 0
+    show_char: bool = false
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
@@ -68,6 +70,8 @@ pub fn sanitize(p: Prefs) -> Prefs {
         lat_ms: std.num.clamp(p.lat_ms, -500, 500)
         midi_dev: if p.midi_dev < 4 { p.midi_dev } else { 0 }
         midi_echo: p.midi_echo
+        backing: if p.backing < BACKING_NAMES.len() { p.backing } else { 0 }
+        show_char: p.show_char
     }
 }
 

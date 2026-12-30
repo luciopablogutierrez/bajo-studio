@@ -344,3 +344,36 @@ test "drum sounds are short and in range" {
     }
     assert loudest(click_sound(CLICK_DOWN)) > loudest(click_sound(CLICK_BEAT))
 }
+
+/// Backing for the scale mode, which runs in beats: none, the scale's chord, or chord and drums.
+pub const BACKING_NAMES: [str; 3] = ["No", "Acorde", "Con batería"]
+
+/// A simple kit on beat `pos` of a bar in any meter: kick on the 1 and on each group start,
+/// snare on the other even beats, hi-hat on every beat.
+pub fn beat_drums(meter: u64, pos: u64) -> Vec<DrumHit> {
+    let out: Vec<DrumHit> = [DrumHit { piece: DRUM_HAT, gain: 70 }]
+    if pos == 0 || secondary(meter, pos) {
+        out.push(DrumHit { piece: DRUM_KICK, gain: 100 })
+    } else if pos % 2 == 1 {
+        out.push(DrumHit { piece: DRUM_SNARE, gain: 90 })
+    }
+    out
+}
+
+test "backing drums in every meter" {
+    for meter in 0..METER_NAMES.len() {
+        let n = meter_beats(meter)
+        let kicks: u64 = 0
+        for pos in 0..n {
+            let hits = beat_drums(meter, pos)
+            assert hits.len() >= 1
+            for h in hits {
+                if h.piece == DRUM_KICK {
+                    kicks += 1
+                }
+            }
+        }
+        assert kicks >= 1
+    }
+    assert beat_drums(0, 1).len() == 2
+}
