@@ -1,16 +1,6 @@
 namespace studio
 
-pub const MODE_NAMES: [str; 6] = ["Escalas", "Grooves", "Slap", "Oído", "Walking", "Afinador"]
-
-pub const SWING_NAMES: [str; 3] = ["Recto", "Swing de corcheas", "Swing de semicorcheas"]
-
-/// Tempo ramp: BPM added every RAMP_EVERY loops.
-pub const RAMP_NAMES: [str; 4] = ["No", "+2", "+5", "+10"]
 pub const RAMP_EVERY: u64 = 2
-
-/// Key changes after each loop, around the circle: fixed, up a fifth (C G D...) or up a
-/// fourth (C F Bb...).
-pub const KEY_CYCLES: [str; 3] = ["Fija", "Por quintas", "Por cuartas"]
 
 /// The tonic after one loop in a key cycle (see KEY_CYCLES).
 pub fn next_key(root: u64, cycle: u64) -> u64 {

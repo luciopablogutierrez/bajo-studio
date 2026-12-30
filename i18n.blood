@@ -1,0 +1,557 @@
+namespace studio
+
+// Every text the app shows, in four languages. Lists ending in _L hold one list per language,
+// indexed by LANG_* (so `SCALE_NAMES_L[lang][i]`); single texts go through `tx`. Note names,
+// degrees and chord symbols (C, b3, Cm7, IIm7b5) are the same in every language.
+// To add a language: add its name to LANG_NAMES, one more list to every _L constant and one
+// more argument to `tx`.
+
+pub const LANG_EN: u64 = 0
+pub const LANG_ES: u64 = 1
+pub const LANG_FR: u64 = 2
+pub const LANG_ZH: u64 = 3
+
+/// Each language in its own words, for the selector.
+pub const LANG_NAMES: [str; 4] = ["EN", "ES", "FR", "中文"]
+
+/// The text for language `l`: English, Spanish, French or Mandarin Chinese (English by default).
+pub fn tx(l: u64, en: str, es: str, fr: str, zh: str) -> str {
+    if l == LANG_ES { es.clone() } else if l == LANG_FR { fr.clone() } else if l == LANG_ZH { zh.clone() } else { en.clone() }
+}
+
+pub const MODE_NAMES_L: [[str; 6]; 4] = [
+    ["Scales", "Grooves", "Slap", "Ear", "Walking", "Tuner"],
+    ["Escalas", "Grooves", "Slap", "Oído", "Walking", "Afinador"],
+    ["Gammes", "Grooves", "Slap", "Oreille", "Walking", "Accordeur"],
+    ["音阶", "律动", "击勾弦", "练耳", "行走贝斯", "调音器"]
+]
+
+pub const SCALE_NAMES_L: [[str; 71]; 4] = [
+    ["Major", "Minor", "Major penta", "Minor penta", "Blues", "Dorian", "Mixolydian", "Major blues", "Ionian", "Phrygian", "Lydian", "Aeolian", "Locrian", "Melodic minor", "Dorian b2", "Lydian augmented", "Lydian dominant", "Mixolydian b6", "Locrian #2", "Altered", "Harmonic minor", "Locrian #6", "Ionian #5", "Dorian #4", "Phrygian dominant", "Lydian #2", "Ultralocrian", "Harmonic major", "Double harmonic", "Hungarian minor", "Hungarian major", "Neapolitan minor", "Neapolitan major", "Persian", "Enigmatic", "Arabian", "Spanish 8-note", "Whole tone", "Diminished W-H", "Diminished H-W", "Augmented", "Tritone", "Prometheus", "Chromatic", "Bebop dominant", "Bebop major", "Bebop dorian", "Bebop minor", "Hirajoshi", "In sen", "Iwato", "Kumoi", "Yo", "Pelog", "Egyptian", "Chinese", "Oriental", "Dominant penta", "Man Gong", "Major triad", "Minor triad", "Augmented triad", "Diminished triad", "Maj7", "7", "m(maj7)", "m7", "Maj7#5", "7#5", "m7b5", "dim7"],
+    ["Mayor", "Menor", "Penta mayor", "Penta menor", "Blues", "Dórica", "Mixolidia", "Blues mayor", "Jónica", "Frigia", "Lidia", "Eólica", "Locria", "Menor melódica", "Dórica b2", "Lidia aumentada", "Lidia dominante", "Mixolidia b6", "Locria #2", "Alterada", "Menor armónica", "Locria #6", "Jónica #5", "Dórica #4", "Frigia dominante", "Lidia #2", "Ultralocria", "Mayor armónica", "Doble armónica", "Húngara menor", "Húngara mayor", "Napolitana menor", "Napolitana mayor", "Persa", "Enigmática", "Árabe", "Española 8 notas", "Tonos enteros", "Disminuida T-S", "Disminuida S-T", "Aumentada", "Tritono", "Prometeo", "Cromática", "Bebop dominante", "Bebop mayor", "Bebop dórica", "Bebop menor", "Hirajoshi", "In sen", "Iwato", "Kumoi", "Yo", "Pelog", "Egipcia", "China", "Oriental", "Penta dominante", "Man Gong", "Tríada mayor", "Tríada menor", "Tríada aumentada", "Tríada disminuida", "Maj7", "7", "m(maj7)", "m7", "Maj7#5", "7#5", "m7b5", "dim7"],
+    ["Majeure", "Mineure", "Penta majeure", "Penta mineure", "Blues", "Dorien", "Mixolydien", "Blues majeur", "Ionien", "Phrygien", "Lydien", "Éolien", "Locrien", "Mineure mélodique", "Dorien b2", "Lydien augmenté", "Lydien dominant", "Mixolydien b6", "Locrien #2", "Altérée", "Mineure harmonique", "Locrien #6", "Ionien #5", "Dorien #4", "Phrygien dominant", "Lydien #2", "Ultralocrien", "Majeure harmonique", "Double harmonique", "Hongroise mineure", "Hongroise majeure", "Napolitaine mineure", "Napolitaine majeure", "Persane", "Énigmatique", "Arabe", "Espagnole 8 notes", "Par tons", "Diminuée T-½T", "Diminuée ½T-T", "Augmentée", "Triton", "Prométhée", "Chromatique", "Bebop dominante", "Bebop majeure", "Bebop dorienne", "Bebop mineure", "Hirajoshi", "In sen", "Iwato", "Kumoi", "Yo", "Pelog", "Égyptienne", "Chinoise", "Orientale", "Penta dominante", "Man Gong", "Triade majeure", "Triade mineure", "Triade augmentée", "Triade diminuée", "Maj7", "7", "m(maj7)", "m7", "Maj7#5", "7#5", "m7b5", "dim7"],
+    ["大调", "小调", "大调五声", "小调五声", "布鲁斯", "多利亚", "混合利底亚", "大调布鲁斯", "伊奥尼亚", "弗里几亚", "利底亚", "爱奥利亚", "洛克里亚", "旋律小调", "多利亚 b2", "增利底亚", "属利底亚", "混合利底亚 b6", "洛克里亚 #2", "变化音阶", "和声小调", "洛克里亚 #6", "伊奥尼亚 #5", "多利亚 #4", "弗里几亚属", "利底亚 #2", "超洛克里亚", "和声大调", "双和声", "匈牙利小调", "匈牙利大调", "那不勒斯小调", "那不勒斯大调", "波斯", "神秘音阶", "阿拉伯", "西班牙八音", "全音阶", "减音阶 全-半", "减音阶 半-全", "增音阶", "三全音", "普罗米修斯", "半音阶", "属比波普", "大调比波普", "多利亚比波普", "小调比波普", "Hirajoshi", "In sen", "Iwato", "Kumoi", "Yo", "Pelog", "埃及", "中国五声", "东方", "属五声", "Man Gong", "大三和弦", "小三和弦", "增三和弦", "减三和弦", "Maj7", "7", "m(maj7)", "m7", "Maj7#5", "7#5", "m7b5", "dim7"]
+]
+
+/// What each scale sounds like and where it goes (same order as SCALE_NAMES_L).
+pub const SCALE_TIPS_L: [[str; 71]; 4] = [
+    [
+        "The base of tonal music. Goes over maj7 chords.",
+        "Natural minor (Aeolian): rock, pop and ballads in a minor key.",
+        "Five notes with no half steps: country, pop and soul.",
+        "The most used on bass in rock, blues and funk.",
+        "Minor penta with the b5, the blue note.",
+        "Minor with a major 6: funk, soul and modal jazz.",
+        "Major with a b7. Goes over dominant chords: blues, funk and rock.",
+        "Major penta with the b3 as a passing note: blues, country and gospel.",
+        "First mode of the major scale. Sounds the same as the major.",
+        "Minor with a b2: metal, flamenco and dark sounds.",
+        "Major with a #4: an open, film-score sound.",
+        "Sixth mode of the major. Sounds the same as the natural minor.",
+        "Goes over m7b5 chords. The most unstable mode.",
+        "Minor with major 6 and 7, the jazz minor. Goes over m(maj7).",
+        "Phrygian with a major 6. Goes over sus(b9) chords.",
+        "Lydian with a #5. Goes over maj7#5.",
+        "Mixolydian with a #4. Goes over 7#11: jazz and fusion.",
+        "Major with b6 and b7, also called Hindu.",
+        "Locrian with a natural 2. Goes over m7b5.",
+        "Super Locrian. Goes over altered dominants (7alt) that resolve.",
+        "Minor with a major 7: it gives the V7 in a minor key. A classical sound.",
+        "Second mode of the harmonic minor. Goes over m7b5.",
+        "Third mode of the harmonic minor. Goes over maj7#5.",
+        "Ukrainian or Romanian minor: Eastern Europe and klezmer.",
+        "Fifth mode of the harmonic minor: flamenco, Arabic music and metal.",
+        "Sixth mode of the harmonic minor. Goes over maj7#11.",
+        "Seventh mode of the harmonic minor. Goes over diminished chords.",
+        "Major with a b6: a blend of major and minor.",
+        "Byzantine or Arabic, with two augmented seconds.",
+        "Gypsy: harmonic minor with a #4.",
+        "Major with #2, #4 and b7.",
+        "Harmonic minor with a b2.",
+        "Melodic minor with a b2.",
+        "Very eastern: b2, b5 and b6 with major 3 and 7.",
+        "By Verdi, very chromatic and ambiguous.",
+        "Major Locrian: major with b5, b6 and b7.",
+        "Phrygian with the major 3 added: flamenco.",
+        "Six notes a whole step apart. Goes over 7#5: a dreamy sound.",
+        "Whole and half steps in turn. Goes over diminished chords.",
+        "Half and whole steps in turn (dominant diminished). Goes over 7b9.",
+        "Six notes, minor thirds and half steps in turn.",
+        "Two major chords a tritone apart.",
+        "By Scriabin, over his mystic chord.",
+        "All twelve notes: for technique, fingering and chromatic lines.",
+        "Mixolydian with the 7 as a passing note: the chord tones land on the beat.",
+        "Major with the #5 as a passing note.",
+        "Dorian with the major 3 as a passing note.",
+        "Dorian with the b6 as a passing note.",
+        "Japanese pentatonic with half steps.",
+        "Japanese pentatonic of the shakuhachi.",
+        "A very dark Japanese pentatonic.",
+        "Japanese pentatonic, minor with a 6.",
+        "Japanese pentatonic with no half steps, also called ritsusen.",
+        "Gamelan from Bali and Java (tempered approximation).",
+        "Suspended pentatonic: no third.",
+        "Pentatonic with a #4 and a major 7.",
+        "With b2, b5 and b7: a Middle Eastern sound.",
+        "Major penta with a b7 instead of the 6. Goes over 7 chords.",
+        "Chinese pentatonic: third mode of the major penta, minor with a b6.",
+        "1 3 5: the chord of degrees I, IV and V of the major.",
+        "1 b3 5: the one on degrees II, III and VI of the major.",
+        "1 3 #5: symmetric, any note can be the root. Comes from the III of the harmonic and melodic minors.",
+        "1 b3 b5: the one on the VII of the major. Its notes are a minor third apart.",
+        "Major seventh chord: I and IV of the major.",
+        "Dominant: the V of the major, the one that wants to resolve.",
+        "Minor with a major 7: the I of the harmonic and melodic minors.",
+        "Minor seventh: II, III and VI of the major.",
+        "Augmented with a major 7: the III of the harmonic and melodic minors.",
+        "Augmented dominant: a V7 with a raised fifth.",
+        "Half-diminished: the VII of the major and the II of the minor.",
+        "Diminished: the VII of the harmonic minor, symmetric in minor thirds."
+    ],
+    [
+        "La base de la música tonal. Va sobre acordes maj7.",
+        "Menor natural (eólica): rock, pop y baladas en tono menor.",
+        "Cinco notas sin semitonos: country, pop y soul.",
+        "La más usada en el bajo de rock, blues y funk.",
+        "Penta menor con la b5, la blue note.",
+        "Menor con 6 mayor: funk, soul y jazz modal.",
+        "Mayor con b7. Va sobre acordes dominantes: blues, funk y rock.",
+        "Penta mayor con la b3 de paso: blues, country y gospel.",
+        "Primer modo de la escala mayor. Suena igual que la mayor.",
+        "Menor con b2: metal, flamenco y sonidos oscuros.",
+        "Mayor con #4: sonido abierto, de banda sonora.",
+        "Sexto modo de la mayor. Suena igual que la menor natural.",
+        "Va sobre acordes m7b5. Es el modo más inestable.",
+        "Menor con 6 y 7 mayores, la menor del jazz. Va sobre m(maj7).",
+        "Frigia con 6 mayor. Va sobre acordes sus(b9).",
+        "Lidia con #5. Va sobre maj7#5.",
+        "Mixolidia con #4. Va sobre 7#11: jazz y fusión.",
+        "Mayor con b6 y b7, también llamada hindú.",
+        "Locria con la 2 natural. Va sobre m7b5.",
+        "Superlocria. Va sobre dominantes alterados (7alt) que resuelven.",
+        "Menor con 7 mayor: da el V7 en tono menor. Sonido clásico.",
+        "Segundo modo de la menor armónica. Va sobre m7b5.",
+        "Tercer modo de la menor armónica. Va sobre maj7#5.",
+        "Ucraniana o rumana menor: Europa del Este y klezmer.",
+        "Quinto modo de la menor armónica: flamenco, música árabe y metal.",
+        "Sexto modo de la menor armónica. Va sobre maj7#11.",
+        "Séptimo modo de la menor armónica. Va sobre acordes disminuidos.",
+        "Mayor con b6: mezcla de mayor y menor.",
+        "Bizantina o árabe, con dos segundas aumentadas.",
+        "Gitana: menor armónica con #4.",
+        "Mayor con #2, #4 y b7.",
+        "Menor armónica con b2.",
+        "Menor melódica con b2.",
+        "Muy oriental: b2, b5 y b6 con 3 y 7 mayores.",
+        "De Verdi, muy cromática y ambigua.",
+        "Mayor locria: mayor con b5, b6 y b7.",
+        "Frigia con la 3 mayor agregada: flamenco.",
+        "Seis notas a un tono. Va sobre 7#5: sonido de sueño.",
+        "Tono y semitono alternados. Va sobre acordes disminuidos.",
+        "Semitono y tono alternados (dominante disminuida). Va sobre 7b9.",
+        "Seis notas, tercera menor y semitono alternados.",
+        "Dos acordes mayores a un tritono de distancia.",
+        "De Scriabin, sobre su acorde místico.",
+        "Las doce notas: para técnica, digitación y cromatismos.",
+        "Mixolidia con la 7 de paso: las notas del acorde caen en tiempo.",
+        "Mayor con la #5 de paso.",
+        "Dórica con la 3 mayor de paso.",
+        "Dórica con la b6 de paso.",
+        "Pentatónica japonesa con semitonos.",
+        "Pentatónica japonesa del shakuhachi.",
+        "Pentatónica japonesa muy oscura.",
+        "Pentatónica japonesa, menor con 6.",
+        "Pentatónica japonesa sin semitonos, también llamada ritusen.",
+        "Gamelán de Bali y Java (aproximación temperada).",
+        "Pentatónica suspendida: sin tercera.",
+        "Pentatónica con #4 y 7 mayor.",
+        "Con b2, b5 y b7: sonido de Medio Oriente.",
+        "Penta mayor con b7 en lugar de 6. Va sobre acordes 7.",
+        "Pentatónica china: tercer modo de la penta mayor, menor con b6.",
+        "1 3 5: el acorde de los grados I, IV y V de la mayor.",
+        "1 b3 5: el de los grados II, III y VI de la mayor.",
+        "1 3 #5: simétrica, cada nota puede ser la tónica. Sale del III de las menores armónica y melódica.",
+        "1 b3 b5: el del VII de la mayor. Sus notas están a una tercera menor.",
+        "Acorde de séptima mayor: I y IV de la mayor.",
+        "Dominante: el V de la mayor, el que pide resolver.",
+        "Menor con 7 mayor: el I de las menores armónica y melódica.",
+        "Menor séptima: II, III y VI de la mayor.",
+        "Aumentado con 7 mayor: el III de las menores armónica y melódica.",
+        "Dominante aumentado: un V7 con la quinta subida.",
+        "Semidisminuido: el VII de la mayor y el II de la menor.",
+        "Disminuido: el VII de la menor armónica, simétrico por terceras menores."
+    ],
+    [
+        "La base de la musique tonale. Se joue sur les accords maj7.",
+        "Mineure naturelle (éolienne) : rock, pop et ballades en mineur.",
+        "Cinq notes sans demi-tons : country, pop et soul.",
+        "La plus jouée à la basse en rock, blues et funk.",
+        "Penta mineure avec la b5, la blue note.",
+        "Mineur avec une 6 majeure : funk, soul et jazz modal.",
+        "Majeur avec une b7. Se joue sur les accords de dominante : blues, funk et rock.",
+        "Penta majeure avec la b3 de passage : blues, country et gospel.",
+        "Premier mode de la gamme majeure. Sonne comme la majeure.",
+        "Mineur avec une b2 : metal, flamenco et sons sombres.",
+        "Majeur avec une #4 : un son ouvert, de musique de film.",
+        "Sixième mode de la majeure. Sonne comme la mineure naturelle.",
+        "Se joue sur les accords m7b5. Le mode le plus instable.",
+        "Mineur avec 6 et 7 majeures, la mineure du jazz. Se joue sur m(maj7).",
+        "Phrygien avec une 6 majeure. Se joue sur les accords sus(b9).",
+        "Lydien avec une #5. Se joue sur maj7#5.",
+        "Mixolydien avec une #4. Se joue sur 7#11 : jazz et fusion.",
+        "Majeur avec b6 et b7, aussi appelée hindoue.",
+        "Locrien avec la 2 naturelle. Se joue sur m7b5.",
+        "Superlocrien. Se joue sur les dominantes altérées (7alt) qui résolvent.",
+        "Mineur avec une 7 majeure : donne le V7 en mineur. Un son classique.",
+        "Deuxième mode de la mineure harmonique. Se joue sur m7b5.",
+        "Troisième mode de la mineure harmonique. Se joue sur maj7#5.",
+        "Mineure ukrainienne ou roumaine : Europe de l'Est et klezmer.",
+        "Cinquième mode de la mineure harmonique : flamenco, musique arabe et metal.",
+        "Sixième mode de la mineure harmonique. Se joue sur maj7#11.",
+        "Septième mode de la mineure harmonique. Se joue sur les accords diminués.",
+        "Majeur avec une b6 : un mélange de majeur et de mineur.",
+        "Byzantine ou arabe, avec deux secondes augmentées.",
+        "Tzigane : mineure harmonique avec une #4.",
+        "Majeur avec #2, #4 et b7.",
+        "Mineure harmonique avec une b2.",
+        "Mineure mélodique avec une b2.",
+        "Très orientale : b2, b5 et b6 avec 3 et 7 majeures.",
+        "De Verdi, très chromatique et ambiguë.",
+        "Majeure locrienne : majeur avec b5, b6 et b7.",
+        "Phrygien avec la 3 majeure ajoutée : flamenco.",
+        "Six notes à un ton d'écart. Se joue sur 7#5 : un son de rêve.",
+        "Ton et demi-ton alternés. Se joue sur les accords diminués.",
+        "Demi-ton et ton alternés (diminuée de dominante). Se joue sur 7b9.",
+        "Six notes, tierce mineure et demi-ton alternés.",
+        "Deux accords majeurs à un triton d'écart.",
+        "De Scriabine, sur son accord mystique.",
+        "Les douze notes : pour la technique, le doigté et les chromatismes.",
+        "Mixolydien avec la 7 de passage : les notes de l'accord tombent sur le temps.",
+        "Majeure avec la #5 de passage.",
+        "Dorien avec la 3 majeure de passage.",
+        "Dorien avec la b6 de passage.",
+        "Pentatonique japonaise avec demi-tons.",
+        "Pentatonique japonaise du shakuhachi.",
+        "Pentatonique japonaise très sombre.",
+        "Pentatonique japonaise, mineure avec une 6.",
+        "Pentatonique japonaise sans demi-tons, aussi appelée ritsusen.",
+        "Gamelan de Bali et de Java (approximation tempérée).",
+        "Pentatonique suspendue : sans tierce.",
+        "Pentatonique avec une #4 et une 7 majeure.",
+        "Avec b2, b5 et b7 : un son du Moyen-Orient.",
+        "Penta majeure avec une b7 à la place de la 6. Se joue sur les accords 7.",
+        "Pentatonique chinoise : troisième mode de la penta majeure, mineure avec une b6.",
+        "1 3 5 : l'accord des degrés I, IV et V de la majeure.",
+        "1 b3 5 : celui des degrés II, III et VI de la majeure.",
+        "1 3 #5 : symétrique, chaque note peut être la fondamentale. Vient du III des mineures harmonique et mélodique.",
+        "1 b3 b5 : celui du VII de la majeure. Ses notes sont à une tierce mineure.",
+        "Accord de septième majeure : I et IV de la majeure.",
+        "Dominante : le V de la majeure, celui qui demande à résoudre.",
+        "Mineur avec une 7 majeure : le I des mineures harmonique et mélodique.",
+        "Septième mineure : II, III et VI de la majeure.",
+        "Augmenté avec une 7 majeure : le III des mineures harmonique et mélodique.",
+        "Dominante augmentée : un V7 avec la quinte haussée.",
+        "Demi-diminué : le VII de la majeure et le II de la mineure.",
+        "Diminué : le VII de la mineure harmonique, symétrique par tierces mineures."
+    ],
+    [
+        "调性音乐的基础。用于 maj7 和弦。",
+        "自然小调（爱奥利亚）：小调的摇滚、流行和抒情曲。",
+        "五个音，没有半音：乡村、流行和灵魂乐。",
+        "摇滚、布鲁斯和放克贝斯中最常用的音阶。",
+        "小调五声加上 b5，即布鲁斯音。",
+        "带大六度的小调：放克、灵魂乐和调式爵士。",
+        "带 b7 的大调。用于属和弦：布鲁斯、放克和摇滚。",
+        "大调五声加上经过音 b3：布鲁斯、乡村和福音。",
+        "大调音阶的第一个调式，听起来和大调一样。",
+        "带 b2 的小调：金属、弗拉门戈和阴暗的声音。",
+        "带 #4 的大调：开阔的电影配乐感。",
+        "大调的第六个调式，听起来和自然小调一样。",
+        "用于 m7b5 和弦，是最不稳定的调式。",
+        "大六度和大七度的小调，即爵士小调。用于 m(maj7)。",
+        "带大六度的弗里几亚。用于 sus(b9) 和弦。",
+        "带 #5 的利底亚。用于 maj7#5。",
+        "带 #4 的混合利底亚。用于 7#11：爵士和融合。",
+        "带 b6 和 b7 的大调，也叫印度音阶。",
+        "二度还原的洛克里亚。用于 m7b5。",
+        "超洛克里亚。用于会解决的变化属和弦（7alt）。",
+        "带大七度的小调：在小调中得到 V7。古典的声音。",
+        "和声小调的第二个调式。用于 m7b5。",
+        "和声小调的第三个调式。用于 maj7#5。",
+        "乌克兰或罗马尼亚小调：东欧和克莱兹默音乐。",
+        "和声小调的第五个调式：弗拉门戈、阿拉伯音乐和金属。",
+        "和声小调的第六个调式。用于 maj7#11。",
+        "和声小调的第七个调式。用于减和弦。",
+        "带 b6 的大调：大调和小调的混合。",
+        "拜占庭或阿拉伯音阶，有两个增二度。",
+        "吉普赛音阶：带 #4 的和声小调。",
+        "带 #2、#4 和 b7 的大调。",
+        "带 b2 的和声小调。",
+        "带 b2 的旋律小调。",
+        "非常东方：b2、b5、b6 加上大三度和大七度。",
+        "威尔第所用，非常半音化而模糊。",
+        "大调洛克里亚：带 b5、b6 和 b7 的大调。",
+        "加入大三度的弗里几亚：弗拉门戈。",
+        "六个音，每两个相差全音。用于 7#5：梦幻的声音。",
+        "全音和半音交替。用于减和弦。",
+        "半音和全音交替（属减音阶）。用于 7b9。",
+        "六个音，小三度和半音交替。",
+        "相距三全音的两个大三和弦。",
+        "斯克里亚宾所用，建立在他的神秘和弦上。",
+        "全部十二个音：用于技巧、指法和半音线条。",
+        "混合利底亚加经过音 7：和弦音落在拍上。",
+        "大调加经过音 #5。",
+        "多利亚加经过音大三度。",
+        "多利亚加经过音 b6。",
+        "带半音的日本五声音阶。",
+        "尺八的日本五声音阶。",
+        "非常阴暗的日本五声音阶。",
+        "日本五声音阶，带六度的小调。",
+        "没有半音的日本五声音阶，也叫律旋。",
+        "巴厘岛和爪哇的甘美兰（平均律近似）。",
+        "挂留五声音阶：没有三度。",
+        "带 #4 和大七度的五声音阶。",
+        "带 b2、b5 和 b7：中东的声音。",
+        "用 b7 代替六度的大调五声。用于 7 和弦。",
+        "中国五声：大调五声的第三个调式，带 b6 的小调。",
+        "1 3 5：大调 I、IV、V 级的和弦。",
+        "1 b3 5：大调 II、III、VI 级的和弦。",
+        "1 3 #5：对称，每个音都可以是根音。来自和声小调和旋律小调的 III 级。",
+        "1 b3 b5：大调 VII 级的和弦。各音相距小三度。",
+        "大七和弦：大调的 I 级和 IV 级。",
+        "属七和弦：大调的 V 级，需要解决的和弦。",
+        "带大七度的小和弦：和声小调和旋律小调的 I 级。",
+        "小七和弦：大调的 II、III、VI 级。",
+        "带大七度的增和弦：和声小调和旋律小调的 III 级。",
+        "增属七和弦：五度升高的 V7。",
+        "半减七和弦：大调的 VII 级和小调的 II 级。",
+        "减七和弦：和声小调的 VII 级，按小三度对称。"
+    ]
+]
+
+pub const SCALE_FAMILIES_L: [[str; 9]; 4] = [
+    ["Basic", "Modes", "Melodic", "Harmonic", "Exotic", "Symmetric", "Bebop", "Eastern", "Arpeggios"],
+    ["Básicas", "Modos", "Melódica", "Armónica", "Exóticas", "Simétricas", "Bebop", "Orientales", "Arpegios"],
+    ["Basiques", "Modes", "Mélodique", "Harmonique", "Exotiques", "Symétriques", "Bebop", "Orientales", "Arpèges"],
+    ["基础", "调式", "旋律小调", "和声小调", "异域", "对称", "比波普", "东方", "琶音"]
+]
+
+pub const FAMILY_TIPS_L: [[str; 9]; 4] = [
+    [
+        "The everyday scales.",
+        "The seven modes of the major scale.",
+        "The melodic (or jazz) minor and its modes.",
+        "The harmonic minor and its modes.",
+        "Seven- and eight-note scales with augmented seconds and unusual colours.",
+        "Scales that repeat at equal intervals.",
+        "Eight-note scales with a passing note, to play in eighth notes.",
+        "Pentatonics and scales from Asia and the Middle East.",
+        "The four triads and the eight seventh chords, to play as arpeggios in every position and with their inversions."
+    ],
+    [
+        "Las escalas de todos los días.",
+        "Los siete modos de la escala mayor.",
+        "La menor melódica (o de jazz) y sus modos.",
+        "La menor armónica y sus modos.",
+        "Escalas de siete u ocho notas con segundas aumentadas y colores poco comunes.",
+        "Escalas que se repiten a intervalos iguales.",
+        "Escalas de ocho notas con una nota de paso, para tocar en corcheas.",
+        "Pentatónicas y escalas de Asia y Medio Oriente.",
+        "Las cuatro tríadas y los ocho acordes de séptima, para tocar como arpegio en cada posición y con sus inversiones."
+    ],
+    [
+        "Les gammes de tous les jours.",
+        "Les sept modes de la gamme majeure.",
+        "La mineure mélodique (ou jazz) et ses modes.",
+        "La mineure harmonique et ses modes.",
+        "Gammes de sept ou huit notes avec des secondes augmentées et des couleurs rares.",
+        "Gammes qui se répètent à intervalles égaux.",
+        "Gammes de huit notes avec une note de passage, à jouer en croches.",
+        "Pentatoniques et gammes d'Asie et du Moyen-Orient.",
+        "Les quatre triades et les huit accords de septième, à jouer en arpège dans chaque position et avec leurs renversements."
+    ],
+    [
+        "日常使用的音阶。",
+        "大调音阶的七个调式。",
+        "旋律小调（爵士小调）及其调式。",
+        "和声小调及其调式。",
+        "带增二度和少见色彩的七音或八音音阶。",
+        "按相等音程重复的音阶。",
+        "带一个经过音的八音音阶，用八分音符演奏。",
+        "五声音阶以及亚洲和中东的音阶。",
+        "四种三和弦和八种七和弦，在每个把位以琶音及其转位演奏。"
+    ]
+]
+
+pub const PATTERN_NAMES_L: [[str; 9]; 4] = [
+    ["Ascending", "Descending", "Up and down", "One octave", "Arpeggio", "One string", "Two octaves", "Inversions", "1-5-8-10"],
+    ["Ascendente", "Descendente", "Sube y baja", "Una octava", "Arpegio", "Una cuerda", "Dos octavas", "Inversiones", "1-5-8-10"],
+    ["Ascendant", "Descendant", "Aller-retour", "Une octave", "Arpège", "Une corde", "Deux octaves", "Renversements", "1-5-8-10"],
+    ["上行", "下行", "上下行", "一个八度", "琶音", "单弦", "两个八度", "转位", "1-5-8-10"]
+]
+
+pub const VIEW_NAMES_L: [[str; 3]; 4] = [
+    ["Notes", "Degrees", "Fingers"],
+    ["Notas", "Grados", "Dedos"],
+    ["Notes", "Degrés", "Doigts"],
+    ["音名", "级数", "指法"]
+]
+
+pub const INSTRUMENT_NAMES_L: [[str; 3]; 4] = [
+    ["4 strings", "5 strings", "6 strings"],
+    ["4 cuerdas", "5 cuerdas", "6 cuerdas"],
+    ["4 cordes", "5 cordes", "6 cordes"],
+    ["4 弦", "5 弦", "6 弦"]
+]
+
+/// The scale a mode comes from, after its root: "C major".
+pub const PARENT_NAMES_L: [[str; 4]; 4] = [
+    ["major", "melodic minor", "harmonic minor", "major penta"],
+    ["mayor", "menor melódica", "menor armónica", "penta mayor"],
+    ["majeure", "mineure mélodique", "mineure harmonique", "penta majeure"],
+    ["大调", "旋律小调", "和声小调", "大调五声"]
+]
+
+pub const DRUM_CHOICES_L: [[str; 9]; 4] = [
+    ["Off", "Auto", "Rock", "Funk", "Shuffle", "Bossa", "Reggae", "Disco", "Swing"],
+    ["No", "Auto", "Rock", "Funk", "Shuffle", "Bossa", "Reggae", "Disco", "Swing"],
+    ["Non", "Auto", "Rock", "Funk", "Shuffle", "Bossa", "Reggae", "Disco", "Swing"],
+    ["关", "自动", "摇滚", "放克", "Shuffle", "波萨", "雷鬼", "迪斯科", "摇摆"]
+]
+
+pub const CLICK_MODES_L: [[str; 4]; 4] = [
+    ["Every beat", "On 2 and 4", "Only the 1", "With gaps"],
+    ["Cada tiempo", "En 2 y 4", "Solo el 1", "Con huecos"],
+    ["Chaque temps", "Sur 2 et 4", "Seulement le 1", "Avec trous"],
+    ["每拍", "二、四拍", "只在第一拍", "留空小节"]
+]
+
+pub const BACKING_NAMES_L: [[str; 3]; 4] = [
+    ["Off", "Chord", "With drums"],
+    ["No", "Acorde", "Con batería"],
+    ["Non", "Accord", "Avec batterie"],
+    ["关", "和弦", "和弦加鼓"]
+]
+
+pub const RAMP_NAMES_L: [[str; 4]; 4] = [
+    ["Off", "+2", "+5", "+10"],
+    ["No", "+2", "+5", "+10"],
+    ["Non", "+2", "+5", "+10"],
+    ["关", "+2", "+5", "+10"]
+]
+
+pub const SWING_CHOICES_L: [[str; 3]; 4] = [
+    ["Straight", "Eighths", "Sixteenths"],
+    ["Recto", "Corcheas", "Semicorcheas"],
+    ["Droit", "Croches", "Doubles"],
+    ["平直", "八分", "十六分"]
+]
+
+pub const KEY_CYCLES_L: [[str; 3]; 4] = [
+    ["Fixed", "By fifths", "By fourths"],
+    ["Fija", "Por quintas", "Por cuartas"],
+    ["Fixe", "Par quintes", "Par quartes"],
+    ["固定", "按五度", "按四度"]
+]
+
+pub const PROGRESSION_NAMES_L: [[str; 6]; 4] = [
+    ["One chord", "12-bar blues", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V"],
+    ["Un acorde", "Blues 12", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V"],
+    ["Un accord", "Blues 12", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V"],
+    ["单和弦", "12 小节布鲁斯", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V"]
+]
+
+pub const SLAP_CATEGORIES_L: [[str; 10]; 4] = [
+    ["From the video", "Thumb", "Octaves", "Ghost", "Legato", "Slides", "Double thumb", "Left hand", "Funk", "Disco"],
+    ["Del video", "Pulgar", "Octavas", "Ghost", "Ligados", "Slides", "Doble pulgar", "Mano izq.", "Funk", "Disco"],
+    ["De la vidéo", "Pouce", "Octaves", "Ghost", "Liés", "Glissés", "Double pouce", "Main gauche", "Funk", "Disco"],
+    ["视频", "拇指", "八度", "闷音", "连奏", "滑音", "双拇指", "左手", "放克", "迪斯科"]
+]
+
+pub const SLAP_GROUPS_L: [[str; 3]; 4] = [
+    ["Basics", "Techniques", "Styles"],
+    ["Fundamentos", "Técnicas", "Estilos"],
+    ["Bases", "Techniques", "Styles"],
+    ["基础", "技巧", "风格"]
+]
+
+pub const TONE_NAMES_L: [[str; 3]; 4] = [
+    ["Warm", "Bright", "Pick"],
+    ["Cálido", "Brillante", "Con púa"],
+    ["Chaud", "Brillant", "Médiator"],
+    ["温暖", "明亮", "拨片"]
+]
+
+pub const WALK_PROGS_L: [[str; 7]; 4] = [
+    ["ii–V–I", "Minor ii–V–i", "Jazz blues", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "Custom"],
+    ["ii–V–I", "ii–V–i menor", "Blues de jazz", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "Propia"],
+    ["ii–V–I", "ii–V–i mineur", "Blues jazz", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "Perso"],
+    ["ii–V–I", "小调 ii–V–i", "爵士布鲁斯", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "自定义"]
+]
+
+pub const WALK_STYLES_L: [[str; 6]; 4] = [
+    ["In 2", "Arpeggio", "Scale", "Chromatic", "Guide tones", "Mixed"],
+    ["En 2", "Arpegio", "Escala", "Cromático", "Notas guía", "Mixto"],
+    ["En 2", "Arpège", "Gamme", "Chromatique", "Notes guides", "Mixte"],
+    ["二拍", "琶音", "音阶", "半音", "引导音", "混合"]
+]
+
+pub const WALK_TIPS_L: [[str; 6]; 4] = [
+    [
+        "Half notes on 1 (root) and 3 (fifth): the base of the two-feel before walking in quarters.",
+        "Root, third, fifth and seventh on every chord: learn each arpeggio's shape on the neck.",
+        "Along the chord's scale, up or down, so the last beat lands a step from the next chord.",
+        "Chord tones and, on the last beat, a note a half step from the next root: that is how a walking line sounds.",
+        "Only thirds and sevenths, always the closest one: hear how one leads to the other at each change.",
+        "A full walking line: beat 1 lands on the chord and beat 4 anticipates the next. Chromatic (cr), fifth of the next chord (dom), scale neighbour (sc), double chromatic and enclosure, a different one each bar."
+    ],
+    [
+        "Blanca en el 1 (tónica) y en el 3 (quinta): la base del «two-feel» antes de caminar en negras.",
+        "Tónica, tercera, quinta y séptima en cada acorde: aprendé la forma de cada arpegio en el mástil.",
+        "Por la escala del acorde, subiendo o bajando para que el último tiempo quede a un paso del acorde que viene.",
+        "Notas del acorde y, en el último tiempo, una nota a un semitono de la tónica que viene: así suena un walking.",
+        "Solo terceras y séptimas, siempre la más cercana: escuchá cómo una lleva a la otra en cada cambio.",
+        "Un walking completo: el 1 cae en el acorde y el 4 lo anticipa. Cromática (cr), quinta del acorde que viene (dom), nota vecina de la escala (esc), doble cromática y rodeo, una distinta en cada compás."
+    ],
+    [
+        "Blanches sur le 1 (fondamentale) et le 3 (quinte) : la base du « two-feel » avant de marcher en noires.",
+        "Fondamentale, tierce, quinte et septième sur chaque accord : apprenez la forme de chaque arpège sur le manche.",
+        "Par la gamme de l'accord, en montant ou en descendant, pour que le dernier temps soit à un pas de l'accord suivant.",
+        "Notes de l'accord et, sur le dernier temps, une note à un demi-ton de la fondamentale suivante : c'est le son d'une walking.",
+        "Seulement les tierces et les septièmes, toujours la plus proche : écoutez comment l'une mène à l'autre à chaque changement.",
+        "Une walking complète : le 1 tombe sur l'accord et le 4 l'anticipe. Chromatique (chr), quinte de l'accord suivant (dom), voisine dans la gamme (gam), double chromatique et encerclement, une différente à chaque mesure."
+    ],
+    [
+        "第一拍（根音）和第三拍（五度）各一个二分音符：在四分音符行走之前的 two-feel 基础。",
+        "每个和弦弹根音、三度、五度和七度：在指板上学会每个琶音的形状。",
+        "沿着和弦的音阶上行或下行，让最后一拍离下一个和弦只差一步。",
+        "和弦音，最后一拍用离下一个根音半音的音：行走贝斯就是这样的声音。",
+        "只弹三度和七度，总是选最近的：听它们在每次换和弦时如何相互连接。",
+        "完整的行走贝斯：第一拍落在和弦上，第四拍预示下一个和弦。半音（半）、下一个和弦的五度（属）、音阶邻音（阶）、双半音和包围，每小节换一种。"
+    ]
+]
+
+test "every language has every text" {
+    assert tx(LANG_EN, "a", "b", "c", "d") == "a"
+    assert tx(LANG_ES, "a", "b", "c", "d") == "b"
+    assert tx(LANG_FR, "a", "b", "c", "d") == "c"
+    assert tx(LANG_ZH, "a", "b", "c", "d") == "d"
+    assert tx(9, "a", "b", "c", "d") == "a"
+    for l in 0..LANG_NAMES.len() {
+        for i in 0..SCALE_COUNT {
+            assert SCALE_NAMES_L[l][i].len() > 0
+            assert SCALE_TIPS_L[l][i].len() > 0
+        }
+        for i in 0..FAMILY_COUNT {
+            assert SCALE_FAMILIES_L[l][i].len() > 0 && FAMILY_TIPS_L[l][i].len() > 0
+        }
+        for i in 0..WALK_TIPS_L[0].len() {
+            assert WALK_TIPS_L[l][i].len() > 0
+        }
+        assert slap_tip(l, 3, 0).len() > 0
+        assert step_formula(l, 0).len() > 0
+    }
+    assert step_formula(LANG_EN, 0) == "W  W  H  W  W  W  H"
+    assert parent_text(LANG_EN, 2, 5) == "Same notes as C major: it is its 2nd degree."
+    assert parent_text(LANG_FR, 9, 1) == "Relative majeure : C majeure. C'est son 6e degré : mêmes notes, autre centre."
+}

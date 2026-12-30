@@ -1,12 +1,6 @@
 namespace studio
 
-/// Slap techniques, grouped so they can be learned one at a time and then combined.
-pub const SLAP_CATEGORIES: [str; 10] = ["Del video", "Pulgar", "Octavas", "Ghost", "Ligados", "Slides", "Doble pulgar", "Mano izq.", "Funk", "Disco"]
-
 pub const SLAP_PER_CATEGORY: u64 = 3
-
-/// The categories in three groups, so no row shows more than four techniques at once.
-pub const SLAP_GROUPS: [str; 3] = ["Fundamentos", "Técnicas", "Estilos"]
 
 pub fn group_cats(g: u64) -> Vec<u64> {
     match g {
@@ -31,46 +25,45 @@ pub fn cat_index(cat: u64) -> u64 {
     0
 }
 
-pub fn group_labels(g: u64) -> Vec<str> {
+pub fn group_labels(l: u64, g: u64) -> Vec<str> {
     let out: Vec<str> = []
     for c in group_cats(g) {
-        out.push(SLAP_CATEGORIES[c].clone())
+        out.push(SLAP_CATEGORIES_L[l][c].clone())
     }
     out
 }
 
 /// Names of the three exercises in each category, easiest first.
-pub fn slap_names(cat: u64) -> Vec<str> {
+pub fn slap_names(l: u64, cat: u64) -> Vec<str> {
     match cat {
-        0 => ["Patrón 1 · 7-1-8", "Patrón 2 · + b7-8", "Patrón 3 · caja 1-4-5-b7-8"]
-        1 => ["Negras", "Tónica y quinta", "Síncopa 3-3-2"]
-        2 => ["Corcheas", "Con séptima y quinta", "Sincopadas"]
-        3 => ["Pop y ghost", "Galope", "Semicorcheas"]
-        4 => ["Hammer a la tercera", "Pull-off desde la octava", "Hammer y pull"]
-        5 => ["A la tónica", "A la quinta", "Con ghosts"]
-        6 => ["Arriba y abajo", "En dos cuerdas", "Ráfagas"]
-        7 => ["En el 2 y el 4", "Pulgar, mano y pop", "Relleno"]
-        8 => ["En la tónica", "Con séptima", "Sincopado"]
-        _ => ["Anticipadas", "Con ghosts", "Doble pop"]
+        0 => [tx(l, "Pattern 1 · 7-1-8", "Patrón 1 · 7-1-8", "Motif 1 · 7-1-8", "模式 1 · 7-1-8"), tx(l, "Pattern 2 · + b7-8", "Patrón 2 · + b7-8", "Motif 2 · + b7-8", "模式 2 · + b7-8"), tx(l, "Pattern 3 · box 1-4-5-b7-8", "Patrón 3 · caja 1-4-5-b7-8", "Motif 3 · boîte 1-4-5-b7-8", "模式 3 · 框型 1-4-5-b7-8")]
+        1 => [tx(l, "Quarters", "Negras", "Noires", "四分音符"), tx(l, "Root and fifth", "Tónica y quinta", "Fondamentale et quinte", "根音和五度"), tx(l, "Syncopation 3-3-2", "Síncopa 3-3-2", "Syncope 3-3-2", "切分 3-3-2")]
+        2 => [tx(l, "Eighths", "Corcheas", "Croches", "八分音符"), tx(l, "With seventh and fifth", "Con séptima y quinta", "Avec septième et quinte", "加七度和五度"), tx(l, "Syncopated", "Sincopadas", "Syncopées", "切分")]
+        3 => [tx(l, "Pop and ghost", "Pop y ghost", "Pop et ghost", "勾弦和闷音"), tx(l, "Gallop", "Galope", "Galop", "马蹄节奏"), tx(l, "Sixteenths", "Semicorcheas", "Doubles croches", "十六分音符")]
+        4 => [tx(l, "Hammer to the third", "Hammer a la tercera", "Hammer vers la tierce", "击弦到三度"), tx(l, "Pull-off from the octave", "Pull-off desde la octava", "Pull-off depuis l'octave", "从八度勾弦"), tx(l, "Hammer and pull", "Hammer y pull", "Hammer et pull", "击弦和勾弦")]
+        5 => [tx(l, "To the root", "A la tónica", "Vers la fondamentale", "滑到根音"), tx(l, "To the fifth", "A la quinta", "Vers la quinte", "滑到五度"), tx(l, "With ghosts", "Con ghosts", "Avec ghosts", "加闷音")]
+        6 => [tx(l, "Down and up", "Arriba y abajo", "Bas et haut", "下拨和上拨"), tx(l, "On two strings", "En dos cuerdas", "Sur deux cordes", "两根弦"), tx(l, "Bursts", "Ráfagas", "Rafales", "连发")]
+        7 => [tx(l, "On 2 and 4", "En el 2 y el 4", "Sur 2 et 4", "在第二、四拍"), tx(l, "Thumb, hand and pop", "Pulgar, mano y pop", "Pouce, main et pop", "拇指、左手和勾弦"), tx(l, "Fill", "Relleno", "Remplissage", "加花")]
+        8 => [tx(l, "On the root", "En la tónica", "Sur la fondamentale", "在根音上"), tx(l, "With seventh", "Con séptima", "Avec septième", "加七度"), tx(l, "Syncopated", "Sincopado", "Syncopé", "切分")]
+        _ => [tx(l, "Anticipated", "Anticipadas", "Anticipées", "提前"), tx(l, "With ghosts", "Con ghosts", "Avec ghosts", "加闷音"), tx(l, "Double pop", "Doble pop", "Double pop", "双勾弦")]
     }
 }
 
 /// How to play it, in one line.
-pub fn slap_tip(cat: u64, ex: u64) -> str {
+pub fn slap_tip(l: u64, cat: u64, ex: u64) -> str {
     match cat {
-        0 => slap_video_tip(ex)
-        1 => "Golpeá con el hueso del pulgar donde termina el mástil y rebotá enseguida, para que la cuerda siga vibrando."
-        2 => "El índice o el medio engancha la cuerda aguda y la suelta hacia afuera. La mano izquierda apaga la octava apenas suena."
-        3 => "x: apoyá los dedos de la mano izquierda sin apretar y golpeá igual. Suena un chasquido sin nota que marca el pulso."
-        4 => "H: golpeá y martillá el traste siguiente sin volver a pulsar. L: tirá el dedo hacia abajo para que suene la nota de atrás."
-        5 => "S: arrancá dos trastes antes y deslizá hasta la nota sin aflojar la presión."
-        6 => "U: después de golpear, el pulgar sigue de largo y vuelve hacia arriba enganchando la cuerda con la uña."
-        7 => "M: golpeá las cuerdas con los dedos de la mano izquierda, planos. Es un golpe de caja, sin nota."
-        8 => "Combina todo: manos relajadas, el pulgar marca el tiempo y los pops cierran cada figura."
-        _ => "Octavas parejas a tempo de baile. Pensá en el bombo en cada negra y el pop como el contratiempo."
+        0 => slap_video_tip(l, ex)
+        1 => tx(l, "Strike with the bone of the thumb where the neck ends and bounce off at once, so the string keeps ringing.", "Golpeá con el hueso del pulgar donde termina el mástil y rebotá enseguida, para que la cuerda siga vibrando.", "Frappez avec l'os du pouce là où finit le manche et rebondissez aussitôt, pour que la corde continue de vibrer.", "用拇指骨节在指板末端击弦，然后立刻弹开，让弦继续振动。")
+        2 => tx(l, "The index or middle finger hooks the high string and lets it go outwards. The left hand mutes the octave as soon as it sounds.", "El índice o el medio engancha la cuerda aguda y la suelta hacia afuera. La mano izquierda apaga la octava apenas suena.", "L'index ou le majeur accroche la corde aiguë et la relâche vers l'extérieur. La main gauche étouffe l'octave dès qu'elle sonne.", "食指或中指勾住高音弦向外放开。八度一响，左手就把它闷住。")
+        3 => tx(l, "x: rest the left-hand fingers without pressing and strike anyway. You get a pitchless click that marks the pulse.", "x: apoyá los dedos de la mano izquierda sin apretar y golpeá igual. Suena un chasquido sin nota que marca el pulso.", "x : posez les doigts de la main gauche sans appuyer et frappez quand même. On entend un claquement sans note qui marque la pulsation.", "x：左手手指轻放在弦上不按下，照样击弦。会发出一声没有音高的咔嗒声，标出节拍。")
+        4 => tx(l, "H: strike and hammer the next fret without plucking again. L: pull the finger down so the note behind it sounds.", "H: golpeá y martillá el traste siguiente sin volver a pulsar. L: tirá el dedo hacia abajo para que suene la nota de atrás.", "H : frappez puis martelez la case suivante sans rejouer. L : tirez le doigt vers le bas pour faire sonner la note d'avant.", "H：击弦后直接用手指敲下一品，不再拨弦。L：把手指向下勾开，让后面的音响起来。")
+        5 => tx(l, "S: start two frets below and slide up to the note without easing the pressure.", "S: arrancá dos trastes antes y deslizá hasta la nota sin aflojar la presión.", "S : partez deux cases avant et glissez jusqu'à la note sans relâcher la pression.", "S：从低两品开始，保持按压滑到目标音。")
+        6 => tx(l, "U: after striking, the thumb follows through and comes back up, catching the string with the nail.", "U: después de golpear, el pulgar sigue de largo y vuelve hacia arriba enganchando la cuerda con la uña.", "U : après la frappe, le pouce continue sa course et remonte en accrochant la corde avec l'ongle.", "U：击弦后拇指继续向下，再向上回来用指甲勾弦。")
+        7 => tx(l, "M: slap the strings flat with the left-hand fingers. It is a snare hit, with no note.", "M: golpeá las cuerdas con los dedos de la mano izquierda, planos. Es un golpe de caja, sin nota.", "M : frappez les cordes à plat avec les doigts de la main gauche. C'est un coup de caisse claire, sans note.", "M：用左手手指平拍琴弦。这是一下军鼓般的声音，没有音高。")
+        8 => tx(l, "It combines everything: relaxed hands, the thumb keeps time and the pops close each figure.", "Combina todo: manos relajadas, el pulgar marca el tiempo y los pops cierran cada figura.", "Tout se combine : mains détendues, le pouce marque le temps et les pops ferment chaque figure.", "综合所有技巧：双手放松，拇指打拍子，勾弦结束每个乐句。")
+        _ => tx(l, "Even octaves at dance tempo. Think of the kick on every quarter and the pop as the offbeat.", "Octavas parejas a tempo de baile. Pensá en el bombo en cada negra y el pop como el contratiempo.", "Des octaves régulières au tempo de danse. Pensez à la grosse caisse sur chaque noire et au pop comme contretemps.", "舞曲速度的均匀八度。每个四分音符想着底鼓，勾弦是反拍。")
     }
 }
-
 /// Suggested tempo for a first clean run (raise it with "Subir tempo").
 pub fn slap_bpm(cat: u64, ex: u64) -> u64 {
     let base: u64 = match cat {
@@ -182,7 +175,7 @@ pub fn slap_hits(cat: u64, ex: u64) -> Vec<Hit> {
 
 test "every exercise is a full, ordered bar" {
     for cat in 0..10u64 {
-        assert slap_names(cat).len() == SLAP_PER_CATEGORY
+        assert slap_names(LANG_ES, cat).len() == SLAP_PER_CATEGORY
         for ex in 0..SLAP_PER_CATEGORY {
             let hits = slap_hits(cat, ex)
             assert hits.len() > 0
@@ -243,14 +236,13 @@ priv fn slap_video_hits(ex: u64) -> Vec<Hit> {
     })
 }
 
-priv fn slap_video_tip(ex: u64) -> str {
+priv fn slap_video_tip(l: u64, ex: u64) -> str {
     match ex {
-        0 => "Pulgar en la sensible (un traste abajo de la tónica) y hammer a la tónica; después pop en la octava, dos cuerdas arriba."
-        1 => "Igual que el 1, pero el pop cae en la b7 y martillás la octava en la misma cuerda, dos trastes arriba."
-        _ => "La caja completa: tónica, 4.ª y 5.ª en la cuerda siguiente, b7 y octava con pop. Probala con la progresión i–bIII–iv–V."
+        0 => tx(l, "Thumb on the leading note (a fret below the root) and hammer to the root; then pop the octave, two strings up.", "Pulgar en la sensible (un traste abajo de la tónica) y hammer a la tónica; después pop en la octava, dos cuerdas arriba.", "Pouce sur la sensible (une case sous la fondamentale) et hammer vers la fondamentale ; puis pop sur l'octave, deux cordes plus haut.", "拇指弹导音（根音下一品），击弦到根音；然后在高两根弦的八度上勾弦。")
+        1 => tx(l, "Like 1, but the pop lands on the b7 and you hammer the octave on the same string, two frets up.", "Igual que el 1, pero el pop cae en la b7 y martillás la octava en la misma cuerda, dos trastes arriba.", "Comme le 1, mais le pop tombe sur la b7 et vous martelez l'octave sur la même corde, deux cases plus haut.", "和 1 一样，但勾弦落在 b7，再在同一根弦高两品击弦到八度。")
+        _ => tx(l, "The full box: root, 4th and 5th on the next string, b7 and octave with a pop. Try it with the i–bIII–iv–V progression.", "La caja completa: tónica, 4.ª y 5.ª en la cuerda siguiente, b7 y octava con pop. Probala con la progresión i–bIII–iv–V.", "La boîte complète : fondamentale, 4te et 5te sur la corde suivante, b7 et octave en pop. Essayez-la avec la progression i–bIII–iv–V.", "完整框型：根音，下一根弦上的四度和五度，b7 和八度用勾弦。配合 i–bIII–iv–V 进行练习。")
     }
 }
-
 test "the video patterns use its notes" {
     let p1 = slap_hits(0, 0)
     let lead = false
@@ -281,5 +273,5 @@ test "every category sits in exactly one group" {
     for c in 0..10u64 {
         assert seen[c] == 1
     }
-    assert group_labels(2)[2] == "Del video"
+    assert group_labels(LANG_ES, 2)[2] == "Del video"
 }

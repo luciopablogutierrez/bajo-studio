@@ -1,7 +1,5 @@
 namespace studio
 
-pub const PROGRESSION_NAMES: [str; 6] = ["Un acorde", "Blues 12", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V"]
-
 /// One bar's chord: its root, in semitones above the key's root, and the scale its notes come
 /// from (an index into SCALE_NAMES), which also gives the chord's quality.
 @derive(Copy, Eq)

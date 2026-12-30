@@ -11,8 +11,6 @@ pub const DRUM_PIECES: u64 = 6
 
 /// Drum styles. In State.drums, 0 is off, 1 follows the groove and 2.. is DRUM_STYLES[d - 2].
 pub const DRUM_STYLES: [str; 7] = ["Rock", "Funk", "Shuffle", "Bossa", "Reggae", "Disco", "Swing"]
-pub const DRUM_CHOICES: [str; 9] = ["No", "Auto", "Rock", "Funk", "Shuffle", "Bossa", "Reggae", "Disco", "Swing"]
-
 /// One bar of drums on the sixteenth grid: bit i of each mask is sixteenth i.
 /// `ghost` are soft snare notes; `feather` a soft kick on every beat (jazz).
 @derive(Copy, Eq)
@@ -135,8 +133,6 @@ pub fn drum_hits(style: u64, step: u64) -> Vec<DrumHit> {
 
 // ---- Study metronome ---------------------------------------------------------------------
 
-/// How the metronome clicks: every beat, only 2 and 4, only the 1, or two bars on and two off.
-pub const CLICK_MODES: [str; 4] = ["Cada tiempo", "En 2 y 4", "Solo el 1", "Con huecos"]
 pub const CLICK_GAPS: u64 = 3
 
 /// Time signatures for the scale mode (grooves and slap stay in 4/4).
@@ -344,9 +340,6 @@ test "drum sounds are short and in range" {
     }
     assert loudest(click_sound(CLICK_DOWN)) > loudest(click_sound(CLICK_BEAT))
 }
-
-/// Backing for the scale mode, which runs in beats: none, the scale's chord, or chord and drums.
-pub const BACKING_NAMES: [str; 3] = ["No", "Acorde", "Con batería"]
 
 /// A simple kit on beat `pos` of a bar in any meter: kick on the 1 and on each group start,
 /// snare on the other even beats, hi-hat on every beat.

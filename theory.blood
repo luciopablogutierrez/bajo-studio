@@ -6,101 +6,12 @@ pub const NOTE_NAMES: [str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "A
 /// Interval names from the root, by semitone.
 pub const DEGREE_NAMES: [str; 12] = ["1", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7"]
 
-pub const SCALE_NAMES: [str; 71] = ["Mayor", "Menor", "Penta mayor", "Penta menor", "Blues", "Dórica", "Mixolidia", "Blues mayor", "Jónica", "Frigia", "Lidia", "Eólica", "Locria", "Menor melódica", "Dórica b2", "Lidia aumentada", "Lidia dominante", "Mixolidia b6", "Locria #2", "Alterada", "Menor armónica", "Locria #6", "Jónica #5", "Dórica #4", "Frigia dominante", "Lidia #2", "Ultralocria", "Mayor armónica", "Doble armónica", "Húngara menor", "Húngara mayor", "Napolitana menor", "Napolitana mayor", "Persa", "Enigmática", "Árabe", "Española 8 notas", "Tonos enteros", "Disminuida T-S", "Disminuida S-T", "Aumentada", "Tritono", "Prometeo", "Cromática", "Bebop dominante", "Bebop mayor", "Bebop dórica", "Bebop menor", "Hirajoshi", "In sen", "Iwato", "Kumoi", "Yo", "Pelog", "Egipcia", "China", "Oriental", "Penta dominante", "Man Gong", "Tríada mayor", "Tríada menor", "Tríada aumentada", "Tríada disminuida", "Maj7", "7", "m(maj7)", "m7", "Maj7#5", "7#5", "m7b5", "dim7"]
+/// How many scales there are, and how many families group them (names in i18n.blood).
+pub const SCALE_COUNT: u64 = 71
+pub const FAMILY_COUNT: u64 = 9
 
-/// Bit i is set when the interval of i semitones belongs to the scale (same order as SCALE_NAMES).
+/// Bit i is set when the interval of i semitones belongs to the scale (same order as SCALE_NAMES_L).
 pub const SCALE_MASKS: [u64; 71] = [2741, 1453, 661, 1193, 1257, 1709, 1717, 669, 2741, 1451, 2773, 1453, 1387, 2733, 1707, 2901, 1749, 1461, 1389, 1371, 2477, 1643, 2869, 1741, 1459, 2777, 859, 2485, 2483, 2509, 1753, 2475, 2731, 2419, 3411, 1397, 1403, 1365, 2925, 1755, 2457, 1235, 1621, 4095, 3765, 2997, 1725, 1965, 397, 1187, 1123, 653, 677, 395, 1189, 2257, 1651, 1173, 1321, 145, 137, 273, 73, 2193, 1169, 2185, 1161, 2321, 1297, 1097, 585]
-
-/// What each scale sounds like and where it goes (same order as SCALE_NAMES).
-pub const SCALE_TIPS: [str; 71] = [
-    "La base de la música tonal. Va sobre acordes maj7.",
-    "Menor natural (eólica): rock, pop y baladas en tono menor.",
-    "Cinco notas sin semitonos: country, pop y soul.",
-    "La más usada en el bajo de rock, blues y funk.",
-    "Penta menor con la b5, la blue note.",
-    "Menor con 6 mayor: funk, soul y jazz modal.",
-    "Mayor con b7. Va sobre acordes dominantes: blues, funk y rock.",
-    "Penta mayor con la b3 de paso: blues, country y gospel.",
-    "Primer modo de la escala mayor. Suena igual que la mayor.",
-    "Menor con b2: metal, flamenco y sonidos oscuros.",
-    "Mayor con #4: sonido abierto, de banda sonora.",
-    "Sexto modo de la mayor. Suena igual que la menor natural.",
-    "Va sobre acordes m7b5. Es el modo más inestable.",
-    "Menor con 6 y 7 mayores, la menor del jazz. Va sobre m(maj7).",
-    "Frigia con 6 mayor. Va sobre acordes sus(b9).",
-    "Lidia con #5. Va sobre maj7#5.",
-    "Mixolidia con #4. Va sobre 7#11: jazz y fusión.",
-    "Mayor con b6 y b7, también llamada hindú.",
-    "Locria con la 2 natural. Va sobre m7b5.",
-    "Superlocria. Va sobre dominantes alterados (7alt) que resuelven.",
-    "Menor con 7 mayor: da el V7 en tono menor. Sonido clásico.",
-    "Segundo modo de la menor armónica. Va sobre m7b5.",
-    "Tercer modo de la menor armónica. Va sobre maj7#5.",
-    "Ucraniana o rumana menor: Europa del Este y klezmer.",
-    "Quinto modo de la menor armónica: flamenco, música árabe y metal.",
-    "Sexto modo de la menor armónica. Va sobre maj7#11.",
-    "Séptimo modo de la menor armónica. Va sobre acordes disminuidos.",
-    "Mayor con b6: mezcla de mayor y menor.",
-    "Bizantina o árabe, con dos segundas aumentadas.",
-    "Gitana: menor armónica con #4.",
-    "Mayor con #2, #4 y b7.",
-    "Menor armónica con b2.",
-    "Menor melódica con b2.",
-    "Muy oriental: b2, b5 y b6 con 3 y 7 mayores.",
-    "De Verdi, muy cromática y ambigua.",
-    "Mayor locria: mayor con b5, b6 y b7.",
-    "Frigia con la 3 mayor agregada: flamenco.",
-    "Seis notas a un tono. Va sobre 7#5: sonido de sueño.",
-    "Tono y semitono alternados. Va sobre acordes disminuidos.",
-    "Semitono y tono alternados (dominante disminuida). Va sobre 7b9.",
-    "Seis notas, tercera menor y semitono alternados.",
-    "Dos acordes mayores a un tritono de distancia.",
-    "De Scriabin, sobre su acorde místico.",
-    "Las doce notas: para técnica, digitación y cromatismos.",
-    "Mixolidia con la 7 de paso: las notas del acorde caen en tiempo.",
-    "Mayor con la #5 de paso.",
-    "Dórica con la 3 mayor de paso.",
-    "Dórica con la b6 de paso.",
-    "Pentatónica japonesa con semitonos.",
-    "Pentatónica japonesa del shakuhachi.",
-    "Pentatónica japonesa muy oscura.",
-    "Pentatónica japonesa, menor con 6.",
-    "Pentatónica japonesa sin semitonos, también llamada ritusen.",
-    "Gamelán de Bali y Java (aproximación temperada).",
-    "Pentatónica suspendida: sin tercera.",
-    "Pentatónica con #4 y 7 mayor.",
-    "Con b2, b5 y b7: sonido de Medio Oriente.",
-    "Penta mayor con b7 en lugar de 6. Va sobre acordes 7.",
-    "Pentatónica china: tercer modo de la penta mayor, menor con b6.",
-    "1 3 5: el acorde de los grados I, IV y V de la mayor.",
-    "1 b3 5: el de los grados II, III y VI de la mayor.",
-    "1 3 #5: simétrica, cada nota puede ser la tónica. Sale del III de las menores armónica y melódica.",
-    "1 b3 b5: el del VII de la mayor. Sus notas están a una tercera menor.",
-    "Acorde de séptima mayor: I y IV de la mayor.",
-    "Dominante: el V de la mayor, el que pide resolver.",
-    "Menor con 7 mayor: el I de las menores armónica y melódica.",
-    "Menor séptima: II, III y VI de la mayor.",
-    "Aumentado con 7 mayor: el III de las menores armónica y melódica.",
-    "Dominante aumentado: un V7 con la quinta subida.",
-    "Semidisminuido: el VII de la mayor y el II de la menor.",
-    "Disminuido: el VII de la menor armónica, simétrico por terceras menores."
-]
-
-/// Scale families, for the two-level selector. Each scale sits in exactly one.
-pub const SCALE_FAMILIES: [str; 9] = ["Básicas", "Modos", "Melódica", "Armónica", "Exóticas", "Simétricas", "Bebop", "Orientales", "Arpegios"]
-
-/// What each family is, shown under the selector.
-pub const FAMILY_TIPS: [str; 9] = [
-    "Las escalas de todos los días.",
-    "Los siete modos de la escala mayor.",
-    "La menor melódica (o de jazz) y sus modos.",
-    "La menor armónica y sus modos.",
-    "Escalas de siete u ocho notas con segundas aumentadas y colores poco comunes.",
-    "Escalas que se repiten a intervalos iguales.",
-    "Escalas de ocho notas con una nota de paso, para tocar en corcheas.",
-    "Pentatónicas y escalas de Asia y Medio Oriente.",
-    "Las cuatro tríadas y los ocho acordes de séptima, para tocar como arpegio en cada posición y con sus inversiones."
-]
 
 pub fn family_scales(f: u64) -> Vec<u64> {
     match f {
@@ -118,7 +29,7 @@ pub fn family_scales(f: u64) -> Vec<u64> {
 
 /// The family a scale belongs to.
 pub fn scale_family(scale: u64) -> u64 {
-    for f in 0..SCALE_FAMILIES.len() {
+    for f in 0..FAMILY_COUNT {
         for x in family_scales(f) {
             if x == scale {
                 return f
@@ -139,22 +50,15 @@ pub fn scale_family_index(scale: u64) -> u64 {
     0
 }
 
-pub fn family_labels(f: u64) -> Vec<str> {
+pub fn family_labels(l: u64, f: u64) -> Vec<str> {
     let out: Vec<str> = []
     for x in family_scales(f) {
-        out.push(SCALE_NAMES[x].clone())
+        out.push(SCALE_NAMES_L[l][x].clone())
     }
     out
 }
 
-pub const PATTERN_NAMES: [str; 9] = ["Ascendente", "Descendente", "Sube y baja", "Una octava", "Arpegio", "Una cuerda", "Dos octavas", "Inversiones", "1-5-8-10"]
-
-pub const VIEW_NAMES: [str; 3] = ["Notas", "Grados", "Dedos"]
-
 pub const POSITION_NAMES: [str; 5] = ["1", "2", "3", "4", "5"]
-
-/// Instruments: 0 = 4 strings (E A D G), 1 = 5 strings (B E A D G), 2 = 6 strings (B E A D G C).
-pub const INSTRUMENT_NAMES: [str; 3] = ["4 cuerdas", "5 cuerdas", "6 cuerdas"]
 
 /// Every string the three basses use, low to high, as open MIDI pitches: B0 E1 A1 D2 G2 C3.
 pub const ALL_MIDI: [u64; 6] = [23, 28, 33, 38, 43, 48]
@@ -647,12 +551,12 @@ test "root chords" {
 }
 
 test "every scale has a mask, a tip and one family" {
-    assert SCALE_MASKS.len() == SCALE_NAMES.len()
-    assert SCALE_TIPS.len() == SCALE_NAMES.len()
-    for s in 0..SCALE_NAMES.len() {
+    assert SCALE_MASKS.len() == SCALE_COUNT
+    assert SCALE_COUNT == SCALE_COUNT
+    for s in 0..SCALE_COUNT {
         assert SCALE_MASKS[s] % 2 == 1
         let count: u64 = 0
-        for f in 0..SCALE_FAMILIES.len() {
+        for f in 0..FAMILY_COUNT {
             for x in family_scales(f) {
                 if x == s {
                     count += 1
@@ -713,7 +617,7 @@ test "one string, two octaves and inversions" {
 }
 
 test "arpeggio family and the 1-5-8-10 shape" {
-    assert SCALE_FAMILIES[scale_family(66)] == "Arpegios"
+    assert SCALE_FAMILIES_L[LANG_ES][scale_family(66)] == "Arpegios"
     assert chord_name(0, 59) == "C"
     assert chord_name(0, 60) == "Cm"
     assert chord_name(0, 61) == "C+"

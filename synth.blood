@@ -2,8 +2,6 @@ namespace studio
 
 pub const SAMPLE_RATE: u64 = 44100
 
-pub const TONE_NAMES: [str; 3] = ["Cálido", "Brillante", "Con púa"]
-
 /// Equal-tempered frequency of a MIDI note (A4 = 69 = 440 Hz).
 pub fn midi_hz(midi: u64) -> f32 {
     440.0 * std.f32.exp2((midi.to_f32() - 69.0) / 12.0)

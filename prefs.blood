@@ -40,48 +40,50 @@ pub struct Prefs {
     lefty: bool = false
     fretless: bool = false
     folded: u64 = 0
+    lang: u64 = 0
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
 pub fn sanitize(p: Prefs) -> Prefs {
     Prefs {
         root: p.root % 12
-        scale: if p.scale < SCALE_NAMES.len() { p.scale } else { 3 }
+        scale: if p.scale < SCALE_COUNT { p.scale } else { 3 }
         view: if p.view < 3 { p.view } else { 0 }
         start: if p.start < 3 { p.start } else { 0 }
-        pattern: if p.pattern < PATTERN_NAMES.len() { p.pattern } else { 2 }
+        pattern: if p.pattern < PATTERN_NAMES_L[0].len() { p.pattern } else { 2 }
         bpm: std.num.clamp(p.bpm, 40, 240)
-        tone: if p.tone < TONE_NAMES.len() { p.tone } else { 0 }
+        tone: if p.tone < TONE_NAMES_L[0].len() { p.tone } else { 0 }
         sound: p.sound
         click: p.click
         pos: if p.pos < POSITION_NAMES.len() { p.pos } else { 0 }
         chord: p.chord
         inst: if p.inst < 3 { p.inst } else { 0 }
-        mode: if p.mode < MODE_NAMES.len() { p.mode } else { 0 }
+        mode: if p.mode < MODE_NAMES_L[0].len() { p.mode } else { 0 }
         groove: if p.groove < GROOVE_NAMES.len() { p.groove } else { 0 }
-        prog: if p.prog < PROGRESSION_NAMES.len() { p.prog } else { 0 }
-        swing: if p.swing < SWING_NAMES.len() { p.swing } else { 0 }
-        ramp: if p.ramp < RAMP_NAMES.len() { p.ramp } else { 0 }
+        prog: if p.prog < PROGRESSION_NAMES_L[0].len() { p.prog } else { 0 }
+        swing: if p.swing < SWING_CHOICES_L[0].len() { p.swing } else { 0 }
+        ramp: if p.ramp < RAMP_NAMES_L[0].len() { p.ramp } else { 0 }
         count_in: p.count_in
-        slap_cat: if p.slap_cat < SLAP_CATEGORIES.len() { p.slap_cat } else { 0 }
+        slap_cat: if p.slap_cat < SLAP_CATEGORIES_L[0].len() { p.slap_cat } else { 0 }
         slap_ex: if p.slap_ex < SLAP_PER_CATEGORY { p.slap_ex } else { 0 }
-        drums: if p.drums < DRUM_CHOICES.len() { p.drums } else { 0 }
-        click_mode: if p.click_mode < CLICK_MODES.len() { p.click_mode } else { 0 }
+        drums: if p.drums < DRUM_CHOICES_L[0].len() { p.drums } else { 0 }
+        click_mode: if p.click_mode < CLICK_MODES_L[0].len() { p.click_mode } else { 0 }
         meter: if p.meter < METER_NAMES.len() { p.meter } else { 0 }
-        walk_prog: if p.walk_prog < WALK_PROGS.len() { p.walk_prog } else { 0 }
-        walk_style: if p.walk_style < WALK_STYLES.len() { p.walk_style } else { 5 }
+        walk_prog: if p.walk_prog < WALK_PROGS_L[0].len() { p.walk_prog } else { 0 }
+        walk_style: if p.walk_style < WALK_STYLES_L[0].len() { p.walk_style } else { 5 }
         custom: p.custom % 4294967296
         mic_dev: if p.mic_dev < 4 { p.mic_dev } else { 99 }
         lat_ms: std.num.clamp(p.lat_ms, -500, 500)
         midi_dev: if p.midi_dev < 4 { p.midi_dev } else { 0 }
         midi_echo: p.midi_echo
-        backing: if p.backing < BACKING_NAMES.len() { p.backing } else { 0 }
+        backing: if p.backing < BACKING_NAMES_L[0].len() { p.backing } else { 0 }
         show_char: p.show_char
-        key_cycle: if p.key_cycle < KEY_CYCLES.len() { p.key_cycle } else { 0 }
+        key_cycle: if p.key_cycle < KEY_CYCLES_L[0].len() { p.key_cycle } else { 0 }
         frets24: p.frets24
         lefty: p.lefty
         fretless: p.fretless
         folded: p.folded % 4096
+        lang: if p.lang < LANG_NAMES.len() { p.lang } else { 0 }
     }
 }
 

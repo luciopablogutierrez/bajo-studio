@@ -103,6 +103,7 @@ pub enum Msg {
     Hand(u64)
     ToggleFretless
     FoldCard(u64)
+    Lang(u64)
 }
 
 @derive(Copy)
@@ -189,6 +190,8 @@ pub struct State {
     fretless: bool = false
     // Folded cards, one bit per card (see card_head).
     folded: u64 = 0
+    // Interface language (LANG_EN, LANG_ES, LANG_FR, LANG_ZH); English by default.
+    lang: u64 = 0
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -618,7 +621,6 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let card = v.style(ui.Style { bg: .Some(cream.with_alpha(0.035)), border_w: 1.0, border: .Some(cream.with_alpha(0.08)), radius: 8.0, pad: ui.Insets.xy(16.0, 12.0) })
     // The card title is a button that folds the card.
     let head = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), color: .Some(cream.with_alpha(0.6)), bg: .Some(cream.with_alpha(0.0)), hover_bg: .Some(cream.with_alpha(0.07)), radius: 4.0, pad: ui.Insets.xy(4.0, 2.0), animate: true })
-    let title = v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD), color: .Some(cream) })
     let logo_tile = v.style(ui.Style { radius: 8.0, clip_children: true, border_w: 1.0, border: .Some(amber.with_alpha(0.35)), gradient: .Some(ui.Gradient { from: ui.Color.srgb(70u8, 44u8, 28u8, 1.0), to: ui.Color.srgb(18u8, 14u8, 12u8, 1.0), vertical: true }) })
     let strong = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(cream) })
     let muted = v.style(ui.Style { color: .Some(t.muted) })
@@ -732,9 +734,11 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             }
         }
     }
+    let l = s.lang
     let start_labels: Vec<str> = []
     for i in 0..3u64 {
-        start_labels.push("Desde la ${string_name(s.inst, i)}")
+        let sn = string_name(s.inst, i)
+        start_labels.push(tx(l, "From ${sn}", "Desde la ${sn}", "Depuis ${sn}", "从 ${sn} 弦"))
     }
     let target_pc = if s.ear_string != NONE { pitch_class(s.inst, s.ear_string, s.ear_fret) } else { 0 }
     let group = slap_group(s.slap_cat)
@@ -752,24 +756,27 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             v.stack("logo", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, style: logo_tile }) { mut v =>
                 v.canvas_static("mark", ui.Size { w: 32.0, h: 32.0 }) { mut c => paint_logo(mut c, 32.0) }
             }
-            v.text("title", "Bajo Studio", title)
-            v.spacer("t_gap", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+            // The name is already in the window's title bar: the logo is enough here, and the
+            // space goes to the key summary, whose scale names can be long in some languages.
+            v.spacer("t_gap", .Fixed { pt: 8.0 }, .Fixed { pt: 4.0 })
             for i in TAB_ORDER {
                 v.col("tab${i}", ui.Box { w: .Hug, align: .Center, gap: 2.0 }) { mut v =>
-                    v.button_styled("b", MODE_NAMES[i].clone(), if s.mode == i { tab_on } else { tab_off }, Msg.Mode(i))
+                    v.button_styled("b", MODE_NAMES_L[l][i].clone(), if s.mode == i { tab_on } else { tab_off }, Msg.Mode(i))
                     v.col("mark", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 3.0 }, style: if s.mode == i { tab_mark } else { ui.StyleId.none() } }) { mut _v => }
                 }
             }
             v.space()
             // Walking follows its form, not the scale, so the summary names the form.
             if walk {
-                v.text("key", "${NOTE_NAMES[s.root]} · ${WALK_PROGS[s.walk_prog]}", strong)
+                v.text("key", "${NOTE_NAMES[s.root]} · ${WALK_PROGS_L[l][s.walk_prog]}", strong)
             } else if scales || ear {
-                v.text("key", "${spell_root(s.root, s.scale)} ${SCALE_NAMES[s.scale]}", strong)
+                v.text("key", "${spell_root(s.root, s.scale)} ${SCALE_NAMES_L[l][s.scale]}", strong)
             } else if !tuner {
-                v.text("key", "${NOTE_NAMES[s.root]} ${SCALE_NAMES[s.scale]}", strong)
+                v.text("key", "${NOTE_NAMES[s.root]} ${SCALE_NAMES_L[l][s.scale]}", strong)
             }
-            v.button_styled("snd", "Sonido", if s.sound { btn_on } else { btn_quiet }, Msg.ToggleSound)
+            // Language: one button with the current code; each click moves to the next language.
+            v.button_styled("lang", LANG_NAMES[l % LANG_NAMES.len()].clone(), btn_quiet, Msg.Lang((l + 1) % LANG_NAMES.len()))
+            v.button_styled("snd", tx(l, "Sound", "Sonido", "Son", "声音"), if s.sound { btn_on } else { btn_quiet }, Msg.ToggleSound)
         }
         v.col("top_rule", ui.Box { h: .Fixed { pt: 1.0 }, style: rule }) { mut _v => }
 
@@ -780,35 +787,35 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 // Fixed height, so the neck stays put in the modes without the chord toggle.
                 v.row("legend", ui.Box { w: .Fixed { pt: BOARD_W }, h: .Fixed { pt: LEGEND_H }, align: .Center, gap: 18.0 }) { mut v =>
                     if tuner {
-                        chip(mut v, "k0", sw_out, "Cuerdas al aire", small)
-                        chip(mut v, "k1", sw_play, "La nota que suena", small)
+                        chip(mut v, "k0", sw_out, tx(l, "Open strings", "Cuerdas al aire", "Cordes à vide", "空弦"), small)
+                        chip(mut v, "k1", sw_play, tx(l, "The note you play", "La nota que suena", "La note jouée", "正在响的音"), small)
                     } else if ear {
-                        chip(mut v, "k0", sw_root, "Tónica", small)
-                        chip(mut v, "k1", sw_in, "Por adivinar", small)
-                        chip(mut v, "k2", sw_out, "Fuera de la posición", small)
-                        chip(mut v, "k3", sw_play, "Respuesta", small)
+                        chip(mut v, "k0", sw_root, tx(l, "Root", "Tónica", "Fondamentale", "根音"), small)
+                        chip(mut v, "k1", sw_in, tx(l, "To guess", "Por adivinar", "À deviner", "待猜"), small)
+                        chip(mut v, "k2", sw_out, tx(l, "Outside the position", "Fuera de la posición", "Hors position", "把位外"), small)
+                        chip(mut v, "k3", sw_play, tx(l, "Answer", "Respuesta", "Réponse", "答案"), small)
                     } else if rhythm {
-                        chip(mut v, "k0", sw_root, "Tónica del acorde", small)
-                        chip(mut v, "k1", sw_in, if s.chord || walk { "Notas del acorde" } else { "Notas del ejercicio" }, small)
-                        chip(mut v, "k2", sw_out, if walk { "Aproximación" } else { "Resto de la escala" }, small)
-                        chip(mut v, "k3", sw_play, "Suena ahora", small)
+                        chip(mut v, "k0", sw_root, tx(l, "Chord root", "Tónica del acorde", "Fondamentale de l'accord", "和弦根音"), small)
+                        chip(mut v, "k1", sw_in, if s.chord || walk { tx(l, "Chord tones", "Notas del acorde", "Notes de l'accord", "和弦音") } else { tx(l, "Exercise notes", "Notas del ejercicio", "Notes de l'exercice", "练习音") }, small)
+                        chip(mut v, "k2", sw_out, if walk { tx(l, "Approach", "Aproximación", "Approche", "接近音") } else { tx(l, "Rest of the scale", "Resto de la escala", "Reste de la gamme", "音阶其余音") }, small)
+                        chip(mut v, "k3", sw_play, tx(l, "Sounding now", "Suena ahora", "Joue maintenant", "正在响"), small)
                     } else if harm_on {
-                        chip(mut v, "k0", sw_root, "Tónica de ${harm_chord(s.root, s.scale, s.harm_sel, s.harm_sev == 1)}", small)
-                        chip(mut v, "k1", sw_in, "Notas del acorde", small)
-                        chip(mut v, "k2", sw_out, "Resto de la escala", small)
-                        chip(mut v, "k3", sw_play, "Suena ahora", small)
+                        chip(mut v, "k0", sw_root, tx(l, "Root of ${harm_chord(s.root, s.scale, s.harm_sel, s.harm_sev == 1)}", "Tónica de ${harm_chord(s.root, s.scale, s.harm_sel, s.harm_sev == 1)}", "Fondamentale de ${harm_chord(s.root, s.scale, s.harm_sel, s.harm_sev == 1)}", "${harm_chord(s.root, s.scale, s.harm_sel, s.harm_sev == 1)} 的根音"), small)
+                        chip(mut v, "k1", sw_in, tx(l, "Chord tones", "Notas del acorde", "Notes de l'accord", "和弦音"), small)
+                        chip(mut v, "k2", sw_out, tx(l, "Rest of the scale", "Resto de la escala", "Reste de la gamme", "音阶其余音"), small)
+                        chip(mut v, "k3", sw_play, tx(l, "Sounding now", "Suena ahora", "Joue maintenant", "正在响"), small)
                     } else {
-                        chip(mut v, "k0", sw_root, "Tónica", small)
-                        chip(mut v, "k1", sw_in, if s.chord { "Notas del acorde" } else { "En la posición" }, small)
-                        chip(mut v, "k2", sw_out, if s.chord { "Resto de la escala" } else { "Fuera de la posición" }, small)
+                        chip(mut v, "k0", sw_root, tx(l, "Root", "Tónica", "Fondamentale", "根音"), small)
+                        chip(mut v, "k1", sw_in, if s.chord { tx(l, "Chord tones", "Notas del acorde", "Notes de l'accord", "和弦音") } else { tx(l, "In the position", "En la posición", "Dans la position", "把位内") }, small)
+                        chip(mut v, "k2", sw_out, if s.chord { tx(l, "Rest of the scale", "Resto de la escala", "Reste de la gamme", "音阶其余音") } else { tx(l, "Outside the position", "Fuera de la posición", "Hors position", "把位外") }, small)
                         if mark_char {
-                            chip(mut v, "k4", sw_char, "Característica", small)
+                            chip(mut v, "k4", sw_char, tx(l, "Characteristic", "Característica", "Caractéristique", "特征音"), small)
                         }
-                        chip(mut v, "k3", sw_play, "Suena ahora", small)
+                        chip(mut v, "k3", sw_play, tx(l, "Sounding now", "Suena ahora", "Joue maintenant", "正在响"), small)
                     }
                     v.space()
                     if !ear && !walk && !tuner {
-                        v.button_styled("chord_sw", "Resaltar acorde", if s.chord { btn_on } else { btn_quiet }, Msg.ToggleChord)
+                        v.button_styled("chord_sw", tx(l, "Highlight chord", "Resaltar acorde", "Montrer l'accord", "突出和弦"), if s.chord { btn_on } else { btn_quiet }, Msg.ToggleChord)
                     }
                 }
                 v.stack("board${n}", ui.Box { w: .Fixed { pt: BOARD_W }, h: .Fixed { pt: bh }, style: board_style }) { mut v =>
@@ -876,7 +883,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             if bars > 1 {
                                 v.text("t", "${bar_chord_name(s.root, cur)} → ${bar_chord_name(s.root, next)}", strong)
                             } else {
-                                v.text("t", "${bar_chord_name(s.root, cur)} · 1 compás", strong)
+                                v.text("t", tx(l, "${bar_chord_name(s.root, cur)} · 1 bar", "${bar_chord_name(s.root, cur)} · 1 compás", "${bar_chord_name(s.root, cur)} · 1 mesure", "${bar_chord_name(s.root, cur)} · 1 小节"), strong)
                             }
                         }
                         for k in 0..STEPS {
@@ -885,7 +892,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             }
                             let starts = starting_at(hits, k)
                             let held = sounding_at(hits, k)
-                            let label_text = if starts != NONE && walk { walk_label(line[(bar * hits.len() + starts) % line.len()]) } else if starts != NONE { strip_label(s.mode, cur.scale, hits[starts]) } else if held != NONE { "–" } else { "·" }
+                            let label_text = if starts != NONE && walk { walk_label(l, line[(bar * hits.len() + starts) % line.len()]) } else if starts != NONE { strip_label(s.mode, cur.scale, hits[starts]) } else if held != NONE { "–" } else { "·" }
                             let now = running && k == local
                             let tech = if starts != NONE { hits[starts].tech } else { TECH_FINGER }
                             let cell = if now {
@@ -911,42 +918,43 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     }
                     if slap {
                         v.row("strip_legend", ui.Box { gap: 18.0, align: .Center }) { mut v =>
-                            chip(mut v, "t", sw_root, "T pulgar · U hacia arriba", small)
+                            chip(mut v, "t", sw_root, tx(l, "T thumb · U upstroke", "T pulgar · U hacia arriba", "T pouce · U vers le haut", "T 拇指 · U 上拨"), small)
                             chip(mut v, "p", sw_pop, "P pop", small)
-                            chip(mut v, "l", sw_lig, "H hammer · L pull-off · S slide", small)
-                            chip(mut v, "x", sw_mute, "x nota muerta · M mano izquierda", small)
+                            chip(mut v, "l", sw_lig, tx(l, "H hammer · L pull-off · S slide", "H hammer · L pull-off · S slide", "H hammer · L pull-off · S glissé", "H 击弦 · L 勾弦 · S 滑音"), small)
+                            chip(mut v, "x", sw_mute, tx(l, "x dead note · M left hand", "x nota muerta · M mano izquierda", "x note morte · M main gauche", "x 闷音 · M 左手"), small)
                         }
                     } else {
-                        v.text("strip_legend", if walk { "Grados del acorde (1 tónica, b3 o 3 tercera, 5 quinta, b7 o 7 séptima); cr, dom y esc llevan al acorde siguiente: por semitono, desde su quinta o desde la escala." } else { "Los números son grados del acorde: 1 tónica, 3 tercera, 5 quinta, 7 séptima, 8 octava." }, small)
+                        v.text("strip_legend", if walk { tx(l, "Chord degrees (1 root, b3 or 3 third, 5 fifth, b7 or 7 seventh); cr, dom and sc lead to the next chord: by half step, from its fifth or from the scale.", "Grados del acorde (1 tónica, b3 o 3 tercera, 5 quinta, b7 o 7 séptima); cr, dom y esc llevan al acorde siguiente: por semitono, desde su quinta o desde la escala.", "Degrés de l'accord (1 fondamentale, b3 ou 3 tierce, 5 quinte, b7 ou 7 septième) ; chr, dom et gam mènent à l'accord suivant : par demi-ton, depuis sa quinte ou depuis la gamme.", "和弦级数（1 根音，b3 或 3 三度，5 五度，b7 或 7 七度）；半、属、阶 引向下一个和弦：半音、从它的五度或从音阶。") } else { tx(l, "The numbers are chord degrees: 1 root, 3 third, 5 fifth, 7 seventh, 8 octave.", "Los números son grados del acorde: 1 tónica, 3 tercera, 5 quinta, 7 séptima, 8 octava.", "Les chiffres sont les degrés de l'accord : 1 fondamentale, 3 tierce, 5 quinte, 7 septième, 8 octave.", "数字是和弦级数：1 根音，3 三度，5 五度，7 七度，8 八度。") }, small)
                     }
                 }
             }
 
             if slap {
                 v.col("c_slap", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    card_head(mut v, 0, "EJERCICIO DE SLAP", s.folded, head)
+                    card_head(mut v, 0, tx(l, "SLAP EXERCISE", "EJERCICIO DE SLAP", "EXERCICE DE SLAP", "击勾弦练习"), s.folded, head)
                     if !card_folded(s.folded, 0) {
                     v.row("r_tech", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                        label(mut v, "Técnica", muted)
-                        segs(mut v, "group", SLAP_GROUPS, group, look) { i => Msg.SlapGroup(i) }
-                        segs(mut v, "cats${group}", group_labels(group), cat_index(s.slap_cat), look) { i => Msg.SlapPick(i) }
+                        label(mut v, tx(l, "Technique", "Técnica", "Technique", "技巧"), muted)
+                        segs(mut v, "group", SLAP_GROUPS_L[l], group, look) { i => Msg.SlapGroup(i) }
+                        segs(mut v, "cats${group}", group_labels(l, group), cat_index(s.slap_cat), look) { i => Msg.SlapPick(i) }
                     }
                     v.row("r_ex", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                        label(mut v, "Ejercicio", muted)
-                        segs(mut v, "ex${s.slap_cat}", slap_names(s.slap_cat), s.slap_ex, look) { i => Msg.SlapEx(i) }
-                        v.button_styled("use_bpm", "Usar ${slap_bpm(s.slap_cat, s.slap_ex)} BPM", btn_quiet, Msg.UseTempo)
+                        label(mut v, tx(l, "Exercise", "Ejercicio", "Exercice", "练习"), muted)
+                        segs(mut v, "ex${s.slap_cat}", slap_names(l, s.slap_cat), s.slap_ex, look) { i => Msg.SlapEx(i) }
+                        let sb = slap_bpm(s.slap_cat, s.slap_ex)
+                        v.button_styled("use_bpm", tx(l, "Use ${sb} BPM", "Usar ${sb} BPM", "Utiliser ${sb} BPM", "使用 ${sb} BPM"), btn_quiet, Msg.UseTempo)
                     }
                     v.row("r_prog", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                        label(mut v, "Progresión", muted)
-                        segs(mut v, "prog", PROGRESSION_NAMES, s.prog, look) { i => Msg.Prog(i) }
+                        label(mut v, tx(l, "Progression", "Progresión", "Progression", "和弦进行"), muted)
+                        segs(mut v, "prog", PROGRESSION_NAMES_L[l], s.prog, look) { i => Msg.Prog(i) }
                     }
                     v.row("r_drums", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                        label(mut v, "Batería", muted)
-                        segs(mut v, "drums", DRUM_CHOICES, s.drums, look) { i => Msg.Drums(i) }
+                        label(mut v, tx(l, "Drums", "Batería", "Batterie", "鼓"), muted)
+                        segs(mut v, "drums", DRUM_CHOICES_L[l], s.drums, look) { i => Msg.Drums(i) }
                     }
                     v.row("r_tip", ui.Box { gap: 12.0 }) { mut v =>
                         label(mut v, "", muted)
-                        v.text("tip", slap_tip(s.slap_cat, s.slap_ex), body)
+                        v.text("tip", slap_tip(l, s.slap_cat, s.slap_ex), body)
                     }
                     }
                 }
@@ -955,18 +963,18 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             if s.mode == MODE_SCALES {
                 v.col("c_mode0", ui.Box { gap: 8.0, style: ui.StyleId.none() }) { mut v =>
                     v.col("card", ui.Box { gap: 8.0, style: card }) { mut v =>
-                        card_head(mut v, 1, "RECORRIDO", s.folded, head)
+                        card_head(mut v, 1, tx(l, "RUN", "RECORRIDO", "PARCOURS", "练习路线"), s.folded, head)
                         if !card_folded(s.folded, 1) {
                         // Nine patterns do not fit one track: runs on the first, exercises below.
                         v.row("r_pattern", ui.Box { align: .Start, gap: 12.0 }) { mut v =>
-                            v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Patrón", muted) }
+                            v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", tx(l, "Pattern", "Patrón", "Motif", "模式"), muted) }
                             v.col("pc", ui.Box { gap: 6.0 }) { mut v =>
-                                segs_wrap(mut v, "pattern", PATTERN_NAMES, s.pattern, look, 52) { i => Msg.Pattern(i) }
+                                segs_wrap(mut v, "pattern", PATTERN_NAMES_L[l], s.pattern, look, 52) { i => Msg.Pattern(i) }
                             }
                         }
                         // Each note over its degree; the characteristic one in amber.
                         v.row("info", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                            label(mut v, "Notas", muted)
+                            label(mut v, tx(l, "Notes", "Notas", "Notes", "音"), muted)
                             let names = spelled_notes(s.root, s.scale)
                             let ivs = scale_intervals(s.scale)
                             v.row("o_info", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
@@ -979,27 +987,30 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                 }
                             }
                             v.spacer("g", .Fixed { pt: 16.0 }, .Fixed { pt: 4.0 })
-                            v.text("chord", "Acorde de la escala: ${spelled_chord(s.root, s.scale)}", strong)
+                            v.text("chord", tx(l, "Scale chord: ${spelled_chord(s.root, s.scale)}", "Acorde de la escala: ${spelled_chord(s.root, s.scale)}", "Accord de la gamme : ${spelled_chord(s.root, s.scale)}", "音阶和弦：${spelled_chord(s.root, s.scale)}"), strong)
                         }
                         v.row("r_formula", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                            label(mut v, "Fórmula", muted)
-                            v.text("f", step_formula(s.scale), mono)
+                            label(mut v, tx(l, "Formula", "Fórmula", "Formule", "公式"), muted)
+                            v.text("f", step_formula(l, s.scale), mono)
                             v.spacer("g", .Fixed { pt: 16.0 }, .Fixed { pt: 4.0 })
                             if charn != NONE {
-                                v.button_styled("char", "Nota característica: ${degree_name(s.scale, charn)}", if s.show_char { btn_on } else { btn_quiet }, Msg.ToggleChar)
+                                v.button_styled("char", tx(l, "Characteristic note: ${degree_name(s.scale, charn)}", "Nota característica: ${degree_name(s.scale, charn)}", "Note caractéristique : ${degree_name(s.scale, charn)}", "特征音：${degree_name(s.scale, charn)}"), if s.show_char { btn_on } else { btn_quiet }, Msg.ToggleChar)
                             }
                         }
                         let avoid = avoid_note(s.scale)
-                        let rel = parent_text(s.root, s.scale)
+                        let rel = parent_text(l, s.root, s.scale)
                         if charn != NONE || rel != "" {
                             v.row("r_rel", ui.Box { gap: 12.0 }) { mut v =>
                                 label(mut v, "", muted)
                                 let parts = if charn == NONE {
                                     rel
                                 } else if avoid == NONE {
-                                    "La ${degree_name(s.scale, charn)} le da su color. ${rel}"
+                                    let c = degree_name(s.scale, charn)
+                                    tx(l, "The ${c} gives it its colour. ${rel}", "La ${c} le da su color. ${rel}", "La ${c} lui donne sa couleur. ${rel}", "${c} 给它独特的色彩。${rel}")
                                 } else {
-                                    "La ${degree_name(s.scale, charn)} le da su color; la ${degree_name(s.scale, avoid)} va solo de paso sobre el acorde. ${rel}"
+                                    let c = degree_name(s.scale, charn)
+                                    let a = degree_name(s.scale, avoid)
+                                    tx(l, "The ${c} gives it its colour; the ${a} only passes over the chord. ${rel}", "La ${c} le da su color; la ${a} va solo de paso sobre el acorde. ${rel}", "La ${c} lui donne sa couleur ; la ${a} n'est qu'une note de passage sur l'accord. ${rel}", "${c} 给它独特的色彩；${a} 在和弦上只作经过音。${rel}")
                                 }
                                 v.text("rel", parts, body)
                             }
@@ -1007,8 +1018,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         // The chord on each degree; a tap sounds it and lights it on the neck.
                         if harmonizable(s.scale) {
                             v.row("r_harm", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                                label(mut v, "Acordes", muted)
-                                segs(mut v, "sev", ["Tríadas", "Con séptima"], s.harm_sev, look) { i => Msg.HarmSeventh(i) }
+                                label(mut v, tx(l, "Chords", "Acordes", "Accords", "和弦"), muted)
+                                segs(mut v, "sev", [tx(l, "Triads", "Tríadas", "Triades", "三和弦"), tx(l, "Sevenths", "Con séptima", "Septièmes", "七和弦")], s.harm_sev, look) { i => Msg.HarmSeventh(i) }
                             }
                             v.row("r_harm2", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                                 label(mut v, "", muted)
@@ -1023,9 +1034,9 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             }
                         }
                         v.row("r_backing", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                            label(mut v, "Fondo", muted)
-                            segs(mut v, "backing", BACKING_NAMES, s.backing, look) { i => Msg.Backing(i) }
-                            v.text("bt", if s.backing == 0 { "Para improvisar: suena el acorde de la escala en cada compás." } else { "Tocá la escala sobre el acorde y escuchá su color." }, small)
+                            label(mut v, tx(l, "Backing", "Fondo", "Fond", "伴奏"), muted)
+                            segs(mut v, "backing", BACKING_NAMES_L[l], s.backing, look) { i => Msg.Backing(i) }
+                            v.text("bt", if s.backing == 0 { tx(l, "To improvise: the scale's chord sounds every bar.", "Para improvisar: suena el acorde de la escala en cada compás.", "Pour improviser : l'accord de la gamme sonne à chaque mesure.", "用于即兴：每小节响起音阶的和弦。") } else { tx(l, "Play the scale over the chord and hear its colour.", "Tocá la escala sobre el acorde y escuchá su color.", "Jouez la gamme sur l'accord et écoutez sa couleur.", "在和弦上弹音阶，听它的色彩。") }, small)
                         }
                         }
                     }
@@ -1033,19 +1044,19 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             }
             if s.mode == MODE_GROOVE {
                 v.col("c_mode1", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    card_head(mut v, 2, "GROOVE", s.folded, head)
+                    card_head(mut v, 2, tx(l, "GROOVE", "GROOVE", "GROOVE", "律动"), s.folded, head)
                     if !card_folded(s.folded, 2) {
                     v.row("r_groove", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                        label(mut v, "Estilo", muted)
+                        label(mut v, tx(l, "Style", "Estilo", "Style", "风格"), muted)
                         segs(mut v, "groove", GROOVE_NAMES, s.groove, look) { i => Msg.Groove(i) }
                     }
                     v.row("r_prog", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                        label(mut v, "Progresión", muted)
-                        segs(mut v, "prog", PROGRESSION_NAMES, s.prog, look) { i => Msg.Prog(i) }
+                        label(mut v, tx(l, "Progression", "Progresión", "Progression", "和弦进行"), muted)
+                        segs(mut v, "prog", PROGRESSION_NAMES_L[l], s.prog, look) { i => Msg.Prog(i) }
                     }
                     v.row("r_drums", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                        label(mut v, "Batería", muted)
-                        segs(mut v, "drums", DRUM_CHOICES, s.drums, look) { i => Msg.Drums(i) }
+                        label(mut v, tx(l, "Drums", "Batería", "Batterie", "鼓"), muted)
+                        segs(mut v, "drums", DRUM_CHOICES_L[l], s.drums, look) { i => Msg.Drums(i) }
                     }
                     }
                 }
@@ -1055,14 +1066,14 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     card_head(mut v, 3, "WALKING BASS", s.folded, head)
                     if !card_folded(s.folded, 3) {
                     v.row("r_form", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                        label(mut v, "Forma", muted)
-                        segs(mut v, "form", WALK_PROGS, s.walk_prog, look) { i => Msg.WalkProg(i) }
+                        label(mut v, tx(l, "Form", "Forma", "Forme", "曲式"), muted)
+                        segs(mut v, "form", WALK_PROGS_L[l], s.walk_prog, look) { i => Msg.WalkProg(i) }
                     }
                     if s.walk_prog == WALK_CUSTOM {
                         for b in 0..CUSTOM_BARS {
                             let c = walk_chord_at(WALK_CUSTOM, s.custom, b * 4)
                             v.row("r_bar${b}", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                                label(mut v, "Compás ${b + 1}", muted)
+                                label(mut v, tx(l, "Bar ${b + 1}", "Compás ${b + 1}", "Mesure ${b + 1}", "第 ${b + 1} 小节"), muted)
                                 segs(mut v, "deg${b}", CUSTOM_DEGREES, custom_degree(s.custom, b), look) { i => Msg.CustomDeg(b, i) }
                                 segs(mut v, "qual${b}", CUSTOM_QUALITIES, custom_quality(s.custom, b), look) { i => Msg.CustomQual(b, i) }
                                 v.text("name", bar_chord_name(s.root, c), strong)
@@ -1070,40 +1081,42 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         }
                     }
                     v.row("r_line", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                        label(mut v, "Línea", muted)
-                        segs(mut v, "line", WALK_STYLES, s.walk_style, look) { i => Msg.WalkStyle(i) }
+                        label(mut v, tx(l, "Line", "Línea", "Ligne", "线条"), muted)
+                        segs(mut v, "line", WALK_STYLES_L[l], s.walk_style, look) { i => Msg.WalkStyle(i) }
                     }
                     v.row("r_drums", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                        label(mut v, "Batería", muted)
-                        segs(mut v, "drums", DRUM_CHOICES, s.drums, look) { i => Msg.Drums(i) }
+                        label(mut v, tx(l, "Drums", "Batería", "Batterie", "鼓"), muted)
+                        segs(mut v, "drums", DRUM_CHOICES_L[l], s.drums, look) { i => Msg.Drums(i) }
                     }
                     v.row("r_tip", ui.Box { gap: 12.0 }) { mut v =>
                         label(mut v, "", muted)
-                        v.text("tip", WALK_TIPS[s.walk_style], body)
+                        v.text("tip", WALK_TIPS_L[l][s.walk_style], body)
                     }
                     }
                 }
             }
             if ear {
                 let interval_name = degree_name(s.scale, interval(s.root, target_pc))
+                let tn = NOTE_NAMES[target_pc]
+                let gn = NOTE_NAMES[s.ear_guess % 12]
                 let ear_msg = if s.ear_string == NONE {
-                    "Tocá «Nueva nota»: suena la tónica y después una nota de la escala dentro de la posición. Buscala en el mástil."
+                    tx(l, "Press «New note»: the root sounds, then a scale note inside the position. Find it on the neck.", "Tocá «Nueva nota»: suena la tónica y después una nota de la escala dentro de la posición. Buscala en el mástil.", "Appuyez sur « Nouvelle note » : la fondamentale sonne, puis une note de la gamme dans la position. Trouvez-la sur le manche.", "按「新音」：先响根音，再响把位内的一个音阶音。在指板上找到它。")
                 } else if s.ear_result == 0 {
-                    "¿Qué nota es? Tocala en el mástil."
+                    tx(l, "Which note is it? Play it on the neck.", "¿Qué nota es? Tocala en el mástil.", "Quelle note est-ce ? Jouez-la sur le manche.", "是哪个音？在指板上弹出来。")
                 } else if s.ear_result == 1 {
-                    "¡Bien! Era ${NOTE_NAMES[target_pc]} (${interval_name})."
+                    tx(l, "Right! It was ${tn} (${interval_name}).", "¡Bien! Era ${tn} (${interval_name}).", "Bravo ! C'était ${tn} (${interval_name}).", "对了！是 ${tn}（${interval_name}）。")
                 } else {
-                    "No: tocaste ${NOTE_NAMES[s.ear_guess]}. Era ${NOTE_NAMES[target_pc]} (${interval_name})."
+                    tx(l, "No: you played ${gn}. It was ${tn} (${interval_name}).", "No: tocaste ${gn}. Era ${tn} (${interval_name}).", "Non : vous avez joué ${gn}. C'était ${tn} (${interval_name}).", "不对：你弹的是 ${gn}。答案是 ${tn}（${interval_name}）。")
                 }
                 let shown = std.num.min(s.ear_tries, 10)
                 v.col("c_mode3", ui.Box { gap: 10.0, style: card }) { mut v =>
-                    card_head(mut v, 4, "ENTRENAMIENTO DE OÍDO", s.folded, head)
+                    card_head(mut v, 4, tx(l, "EAR TRAINING", "ENTRENAMIENTO DE OÍDO", "ENTRAÎNEMENT DE L'OREILLE", "练耳"), s.folded, head)
                     if !card_folded(s.folded, 4) {
                     v.text("ear_msg", ear_msg, body)
                     v.row("hist", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                        label(mut v, "Últimas", muted)
+                        label(mut v, tx(l, "Latest", "Últimas", "Dernières", "最近"), muted)
                         if shown == 0 {
-                            v.text("none", "Todavía no respondiste ninguna.", small)
+                            v.text("none", tx(l, "No answers yet.", "Todavía no respondiste ninguna.", "Aucune réponse pour l'instant.", "还没有作答。"), small)
                         }
                         for i in 0..shown {
                             // Oldest first, so the newest answer lands on the right.
@@ -1113,7 +1126,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         }
                         if s.ear_tries > 0 {
                             v.spacer("g", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
-                            v.text("pct", "${s.ear_ok * 100 / s.ear_tries} % de aciertos", strong)
+                            v.text("pct", tx(l, "${s.ear_ok * 100 / s.ear_tries} % right", "${s.ear_ok * 100 / s.ear_tries} % de aciertos", "${s.ear_ok * 100 / s.ear_tries} % de réussite", "正确率 ${s.ear_ok * 100 / s.ear_tries} %"), strong)
                         }
                     }
                     }
@@ -1125,24 +1138,26 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 let near = nearest_string(s.inst, heard.midi)
                 let open = open_midi(s.inst, near)
                 let in_tune = cents >= -5 && cents <= 5
+                let sn = string_name(s.inst, near)
                 let hint = if s.mic_failed {
-                    "No se pudo abrir el micrófono. En Windows, revisá Configuración > Privacidad y seguridad > Micrófono: las apps de escritorio tienen que tener permiso."
+                    tx(l, "The microphone could not be opened. In Windows, check Settings > Privacy & security > Microphone: desktop apps need permission.", "No se pudo abrir el micrófono. En Windows, revisá Configuración > Privacidad y seguridad > Micrófono: las apps de escritorio tienen que tener permiso.", "Impossible d'ouvrir le micro. Dans Windows, vérifiez Paramètres > Confidentialité et sécurité > Microphone : les applications de bureau doivent avoir l'autorisation.", "无法打开麦克风。请在 Windows 的 设置 > 隐私和安全性 > 麦克风 中允许桌面应用使用。")
                 } else if !s.mic_on {
-                    "Tocá «Escuchar» y después una cuerda al aire. El afinador usa el micrófono de la computadora o la entrada de tu placa de audio."
+                    tx(l, "Press «Listen», then play an open string. The tuner uses the computer's microphone or your audio interface's input.", "Tocá «Escuchar» y después una cuerda al aire. El afinador usa el micrófono de la computadora o la entrada de tu placa de audio.", "Appuyez sur « Écouter », puis jouez une corde à vide. L'accordeur utilise le micro de l'ordinateur ou l'entrée de votre carte son.", "按「聆听」，然后弹一根空弦。调音器使用电脑麦克风或声卡输入。")
                 } else if s.tuner_hz == 0 {
-                    if s.tuner_level < 4 { "No llega sonido: acercá el bajo al micrófono o subí la entrada." } else { "Escuchando... dejá sonar una sola cuerda." }
+                    if s.tuner_level < 4 { tx(l, "No sound coming in: bring the bass closer to the mic or raise the input.", "No llega sonido: acercá el bajo al micrófono o subí la entrada.", "Aucun son ne arrive : rapprochez la basse du micro ou montez l'entrée.", "没有收到声音：把贝斯靠近麦克风或调高输入。") } else { tx(l, "Listening... let a single string ring.", "Escuchando... dejá sonar una sola cuerda.", "À l'écoute... laissez sonner une seule corde.", "正在聆听……只让一根弦发声。") }
                 } else if heard.midi != open {
                     let d = if heard.midi > open { heard.midi - open } else { open - heard.midi }
-                    "Cuerda más cercana: ${string_name(s.inst, near)}. Estás ${d} semitono${if d == 1 { "" } else { "s" }} ${if heard.midi > open { "arriba" } else { "abajo" }}."
+                    let up = heard.midi > open
+                    tx(l, "Nearest string: ${sn}. You are ${d} semitone${if d == 1 { "" } else { "s" }} ${if up { "above" } else { "below" }}.", "Cuerda más cercana: ${sn}. Estás ${d} semitono${if d == 1 { "" } else { "s" }} ${if up { "arriba" } else { "abajo" }}.", "Corde la plus proche : ${sn}. Vous êtes ${d} demi-ton${if d == 1 { "" } else { "s" }} ${if up { "au-dessus" } else { "en dessous" }}.", "最近的弦：${sn}。你${if up { "高" } else { "低" }}了 ${d} 个半音。")
                 } else if in_tune {
-                    "Cuerda ${string_name(s.inst, near)} afinada."
+                    tx(l, "String ${sn} in tune.", "Cuerda ${sn} afinada.", "Corde ${sn} accordée.", "${sn} 弦已调准。")
                 } else if cents < 0 {
-                    "Cuerda ${string_name(s.inst, near)}: está baja, subila un poco."
+                    tx(l, "String ${sn}: it is flat, tune it up a little.", "Cuerda ${sn}: está baja, subila un poco.", "Corde ${sn} : elle est trop basse, montez-la un peu.", "${sn} 弦：偏低，稍微调高。")
                 } else {
-                    "Cuerda ${string_name(s.inst, near)}: está alta, bajala un poco."
+                    tx(l, "String ${sn}: it is sharp, tune it down a little.", "Cuerda ${sn}: está alta, bajala un poco.", "Corde ${sn} : elle est trop haute, baissez-la un peu.", "${sn} 弦：偏高，稍微调低。")
                 }
                 v.col("c_tuner", ui.Box { gap: 10.0, style: card }) { mut v =>
-                    card_head(mut v, 5, "AFINADOR", s.folded, head)
+                    card_head(mut v, 5, tx(l, "TUNER", "AFINADOR", "ACCORDEUR", "调音器"), s.folded, head)
                     if !card_folded(s.folded, 5) {
                     v.row("reading", ui.Box { gap: 24.0, align: .Center }) { mut v =>
                         v.col("note", ui.Box { w: .Fixed { pt: 120.0 }, align: .Center }) { mut v =>
@@ -1173,20 +1188,20 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     v.text("hint", hint, body)
                     if s.dev_count > 0 {
                         v.row("r_input", ui.Box { gap: 12.0, align: .Start }) { mut v =>
-                            v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Entrada", muted) }
+                            v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", tx(l, "Input", "Entrada", "Entrée", "输入"), muted) }
                             v.col("sc", ui.Box { gap: 6.0 }) { mut v =>
                                 segs_wrap(mut v, "dev", device_labels(s), if s.mic_dev == NONE { 0 } else { s.mic_dev + 1 }, look, 64) { i => Msg.MicDevice(i) }
                             }
                         }
                     }
                     v.row("strings", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                        label(mut v, "Cuerdas", muted)
+                        label(mut v, tx(l, "Strings", "Cuerdas", "Cordes", "琴弦"), muted)
                         for k in 0..string_count(s.inst) {
                             let m = open_midi(s.inst, k)
                             let on = s.tuner_hz > 0 && near == k
                             v.button_styled("s${k}", "${NOTE_NAMES[m % 12]}${m / 12 - 1}", if on { btn_on } else { btn_quiet }, Msg.Pick(k, 0))
                         }
-                        v.text("ref", "La = 440 Hz", small)
+                        v.text("ref", tx(l, "A = 440 Hz", "La = 440 Hz", "La = 440 Hz", "A = 440 Hz"), small)
                     }
                     }
                 }
@@ -1196,16 +1211,16 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     card_head(mut v, 6, "MIDI", s.folded, head)
                     if !card_folded(s.folded, 6) {
                     v.row("r_dev", ui.Box { gap: 12.0, align: .Start }) { mut v =>
-                        v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Entrada", muted) }
+                        v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", tx(l, "Input", "Entrada", "Entrée", "输入"), muted) }
                         v.col("sc", ui.Box { gap: 6.0 }) { mut v =>
                             if s.midi_count > 0 {
                                 segs_wrap(mut v, "mdev", midi_labels(s), s.midi_dev, look, 64) { i => Msg.MidiDevice(i) }
                             }
                             v.row("btns", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                                v.button_styled("conn", if s.midi_on { "Desconectar" } else { "Conectar" }, if s.midi_on { btn_on } else { btn_quiet }, Msg.MidiToggle)
-                                v.button_styled("echo", "Que suenen las notas", if s.midi_echo { btn_on } else { btn_quiet }, Msg.MidiEcho)
+                                v.button_styled("conn", if s.midi_on { tx(l, "Disconnect", "Desconectar", "Déconnecter", "断开") } else { tx(l, "Connect", "Conectar", "Connecter", "连接") }, if s.midi_on { btn_on } else { btn_quiet }, Msg.MidiToggle)
+                                v.button_styled("echo", tx(l, "Play the notes", "Que suenen las notas", "Faire sonner les notes", "播放音符"), if s.midi_echo { btn_on } else { btn_quiet }, Msg.MidiEcho)
                                 if s.midi_on && s.midi_last > 0 {
-                                    v.text("last", "Última nota: ${note_with_octave(s.midi_last)} · fuerza ${s.midi_vel}${if on_neck(s.inst, s.midi_last) { "" } else { " (fuera del mástil)" }}", strong)
+                                    v.text("last", tx(l, "Last note: ${note_with_octave(s.midi_last)} · velocity ${s.midi_vel}${if on_neck(s.inst, s.midi_last) { "" } else { " (off the neck)" }}", "Última nota: ${note_with_octave(s.midi_last)} · fuerza ${s.midi_vel}${if on_neck(s.inst, s.midi_last) { "" } else { " (fuera del mástil)" }}", "Dernière note : ${note_with_octave(s.midi_last)} · vélocité ${s.midi_vel}${if on_neck(s.inst, s.midi_last) { "" } else { " (hors du manche)" }}", "最后一个音：${note_with_octave(s.midi_last)} · 力度 ${s.midi_vel}${if on_neck(s.inst, s.midi_last) { "" } else { "（不在指板上）" }}"), strong)
                                 }
                             }
                         }
@@ -1213,11 +1228,11 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     v.row("r_midi_tip", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                         label(mut v, "", muted)
                         v.text("t", if s.midi_failed {
-                            if s.midi_count == 0 { "No se encontró ningún dispositivo MIDI. Conectalo y tocá «Conectar» de nuevo." } else { "No se pudo abrir el dispositivo MIDI: cerrá las otras apps que lo estén usando." }
+                            if s.midi_count == 0 { tx(l, "No MIDI device was found. Plug it in and press «Connect» again.", "No se encontró ningún dispositivo MIDI. Conectalo y tocá «Conectar» de nuevo.", "Aucun appareil MIDI trouvé. Branchez-le et appuyez à nouveau sur « Connecter ».", "未找到 MIDI 设备。请连接后再按「连接」。") } else { tx(l, "The MIDI device could not be opened: close the other apps using it.", "No se pudo abrir el dispositivo MIDI: cerrá las otras apps que lo estén usando.", "Impossible d'ouvrir l'appareil MIDI : fermez les autres applications qui l'utilisent.", "无法打开 MIDI 设备：请关闭正在使用它的其他应用。") }
                         } else if s.midi_on {
-                            "Conectado: la nota que tocás se marca en el mástil. En Oído respondés tocando, y «Medir» usa el MIDI en lugar del micrófono."
+                            tx(l, "Connected: the note you play is marked on the neck. In Ear you answer by playing, and «Measure» uses MIDI instead of the microphone.", "Conectado: la nota que tocás se marca en el mástil. En Oído respondés tocando, y «Medir» usa el MIDI en lugar del micrófono.", "Connecté : la note jouée est marquée sur le manche. En Oreille vous répondez en jouant, et « Mesurer » utilise le MIDI au lieu du micro.", "已连接：你弹的音会显示在指板上。在练耳中用弹奏作答，「测量」使用 MIDI 而不是麦克风。")
                         } else {
-                            "Para usar un controlador, un teclado o un bajo con salida MIDI."
+                            tx(l, "To use a controller, a keyboard or a bass with MIDI output.", "Para usar un controlador, un teclado o un bajo con salida MIDI.", "Pour utiliser un contrôleur, un clavier ou une basse avec sortie MIDI.", "用于控制器、键盘或带 MIDI 输出的贝斯。")
                         }, small)
                     }
                     }
@@ -1228,7 +1243,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 let per_line: u64 = if rhythm && hits.len() > 4 { 16 } else { 24 }
                 let lines = tab_lines(s.inst, cols, per_line)
                 v.col("c_tab", ui.Box { gap: 2.0, style: card }) { mut v =>
-                    card_head(mut v, 7, "TABLATURA", s.folded, head)
+                    card_head(mut v, 7, tx(l, "TABLATURE", "TABLATURA", "TABLATURE", "六线谱"), s.folded, head)
                     if !card_folded(s.folded, 7) {
                     for i in 0..lines.len() {
                         v.text("l${i}", lines[i].clone(), mono)
@@ -1239,31 +1254,31 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 
             // Every row: label on the left (84 pt), control after it.
             v.col("c_key", ui.Box { gap: 8.0, style: card }) { mut v =>
-                card_head(mut v, 8, if tuner { "INSTRUMENTO" } else { "INSTRUMENTO Y TONALIDAD" }, s.folded, head)
+                card_head(mut v, 8, if tuner { tx(l, "INSTRUMENT", "INSTRUMENTO", "INSTRUMENT", "乐器") } else { tx(l, "INSTRUMENT AND KEY", "INSTRUMENTO Y TONALIDAD", "INSTRUMENT ET TONALITÉ", "乐器和调") }, s.folded, head)
                 if !card_folded(s.folded, 8) {
                 v.row("r_inst", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                    label(mut v, "Bajo", muted)
-                    segs(mut v, "inst", INSTRUMENT_NAMES, s.inst, look) { i => Msg.Instrument(i) }
-                    v.text("tuning", "Afinación ${tuning_name(s.inst)}", small)
+                    label(mut v, tx(l, "Bass", "Bajo", "Basse", "贝斯"), muted)
+                    segs(mut v, "inst", INSTRUMENT_NAMES_L[l], s.inst, look) { i => Msg.Instrument(i) }
+                    v.text("tuning", tx(l, "Tuning ${tuning_name(s.inst)}", "Afinación ${tuning_name(s.inst)}", "Accordage ${tuning_name(s.inst)}", "定弦 ${tuning_name(s.inst)}"), small)
                 }
                 if !tuner {
                 v.row("r_root", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                    label(mut v, "Tónica", muted)
+                    label(mut v, tx(l, "Root", "Tónica", "Tonique", "主音"), muted)
                     segs(mut v, "roots", NOTE_NAMES, s.root, look) { i => Msg.Root(i) }
                 }
                 v.row("r_family", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                    label(mut v, "Familia", muted)
-                    segs(mut v, "family", SCALE_FAMILIES, fam, look) { i => Msg.ScaleFamily(i) }
+                    label(mut v, tx(l, "Family", "Familia", "Famille", "类别"), muted)
+                    segs(mut v, "family", SCALE_FAMILIES_L[l], fam, look) { i => Msg.ScaleFamily(i) }
                 }
                 v.row("r_scale", ui.Box { align: .Start, gap: 12.0 }) { mut v =>
-                    v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Escala", muted) }
+                    v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", tx(l, "Scale", "Escala", "Gamme", "音阶"), muted) }
                     v.col("sc", ui.Box { gap: 6.0 }) { mut v =>
-                        segs_wrap(mut v, "scales${fam}", family_labels(fam), scale_family_index(s.scale), look, 56) { i => Msg.ScalePick(i) }
+                        segs_wrap(mut v, "scales${fam}", family_labels(l, fam), scale_family_index(s.scale), look, 56) { i => Msg.ScalePick(i) }
                     }
                 }
                 v.row("r_scale_tip", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                     label(mut v, "", muted)
-                    v.text("tip", "${SCALE_TIPS[s.scale]}  ·  ${scale_degrees(s.scale)}", small)
+                    v.text("tip", "${SCALE_TIPS_L[l][s.scale]}  ·  ${scale_degrees(s.scale)}", small)
                 }
                 }
                 }
@@ -1271,29 +1286,29 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             // How the neck is read, the same in every mode.
             if !tuner {
                 v.col("c_view", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    card_head(mut v, 9, "VISTA", s.folded, head)
+                    card_head(mut v, 9, tx(l, "VIEW", "VISTA", "AFFICHAGE", "视图"), s.folded, head)
                     if !card_folded(s.folded, 9) {
                     v.row("r_view", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                        v.text("l_view", "Mostrar", muted)
-                        segs(mut v, "view", VIEW_NAMES, s.view, look) { i => Msg.View(i) }
+                        v.text("l_view", tx(l, "Show", "Mostrar", "Afficher", "显示"), muted)
+                        segs(mut v, "view", VIEW_NAMES_L[l], s.view, look) { i => Msg.View(i) }
                         v.spacer("g1", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
-                        v.text("l_start", "Cuerda", muted)
+                        v.text("l_start", tx(l, "String", "Cuerda", "Corde", "起始弦"), muted)
                         segs(mut v, "start", start_labels, s.start, look) { i => Msg.Start(i) }
                         if !rhythm {
                             v.spacer("g2", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
-                            v.text("l_pos", "Posición", muted)
+                            v.text("l_pos", tx(l, "Position", "Posición", "Position", "把位"), muted)
                             segs(mut v, "pos", POSITION_NAMES, s.pos, look) { i => Msg.Position(i) }
                         }
                     }
                     v.row("r_neck", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                        v.text("l_neck", "Mástil", muted)
-                        segs(mut v, "frets", ["15 trastes", "24 trastes"], if s.frets24 { 1 } else { 0 }, look) { i => Msg.NeckFrets(i) }
+                        v.text("l_neck", tx(l, "Neck", "Mástil", "Manche", "指板"), muted)
+                        segs(mut v, "frets", [tx(l, "15 frets", "15 trastes", "15 cases", "15 品"), tx(l, "24 frets", "24 trastes", "24 cases", "24 品")], if s.frets24 { 1 } else { 0 }, look) { i => Msg.NeckFrets(i) }
                         v.spacer("g3", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
-                        segs(mut v, "hand", ["Diestro", "Zurdo"], if s.lefty { 1 } else { 0 }, look) { i => Msg.Hand(i) }
+                        segs(mut v, "hand", [tx(l, "Right-handed", "Diestro", "Droitier", "右手"), tx(l, "Left-handed", "Zurdo", "Gaucher", "左手")], if s.lefty { 1 } else { 0 }, look) { i => Msg.Hand(i) }
                         v.spacer("g4", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
-                        v.button_styled("fretless", "Fretless", if s.fretless { btn_on } else { btn_quiet }, Msg.ToggleFretless)
+                        v.button_styled("fretless", tx(l, "Fretless", "Fretless", "Fretless", "无品"), if s.fretless { btn_on } else { btn_quiet }, Msg.ToggleFretless)
                         if s.fretless {
-                            v.text("l_fretless", "Sin trastes y con su propio timbre.", small)
+                            v.text("l_fretless", tx(l, "No frets, with its own tone.", "Sin trastes y con su propio timbre.", "Sans frettes, avec son propre timbre.", "没有品丝，有自己的音色。"), small)
                         }
                     }
                     }
@@ -1302,47 +1317,47 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 
             if !ear && !tuner {
                 v.col("c_feel", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    card_head(mut v, 10, "AJUSTES", s.folded, head)
+                    card_head(mut v, 10, tx(l, "SETTINGS", "AJUSTES", "RÉGLAGES", "设置"), s.folded, head)
                     if !card_folded(s.folded, 10) {
                     v.row("feel", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                         if rhythm {
-                            v.text("l_swing", "Swing", muted)
-                            segs(mut v, "swing", ["Recto", "Corcheas", "Semicorcheas"], s.swing, look) { i => Msg.Swing(i) }
+                            v.text("l_swing", tx(l, "Swing", "Swing", "Swing", "摇摆"), muted)
+                            segs(mut v, "swing", SWING_CHOICES_L[l], s.swing, look) { i => Msg.Swing(i) }
                             v.spacer("g1", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
                         }
-                        v.text("l_ramp", "Subir tempo", muted)
-                        segs(mut v, "ramp", RAMP_NAMES, s.ramp, look) { i => Msg.Ramp(i) }
-                        v.text("l_ramp2", "BPM cada ${RAMP_EVERY} vueltas", small)
+                        v.text("l_ramp", tx(l, "Speed up", "Subir tempo", "Accélérer", "逐步加速"), muted)
+                        segs(mut v, "ramp", RAMP_NAMES_L[l], s.ramp, look) { i => Msg.Ramp(i) }
+                        v.text("l_ramp2", tx(l, "BPM every ${RAMP_EVERY} loops", "BPM cada ${RAMP_EVERY} vueltas", "BPM tous les ${RAMP_EVERY} tours", "每 ${RAMP_EVERY} 遍加 BPM"), small)
                         if !rhythm {
                             v.spacer("g2", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
-                            v.text("l_tone", "Timbre", muted)
-                            if s.fretless { v.text("l_tone2", "Fretless (lo marca VISTA)", small) } else { segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) } }
+                            v.text("l_tone", tx(l, "Tone", "Timbre", "Timbre", "音色"), muted)
+                            if s.fretless { v.text("l_tone2", tx(l, "Fretless (set in VIEW)", "Fretless (lo marca VISTA)", "Fretless (réglé dans AFFICHAGE)", "无品（在视图中设置）"), small) } else { segs(mut v, "tone", TONE_NAMES_L[l], s.tone, look) { i => Msg.Tone(i) } }
                         }
                     }
                     v.row("keys", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                        v.text("l_keys", "Tonalidad", muted)
-                        segs(mut v, "key_cycle", KEY_CYCLES, s.key_cycle, look) { i => Msg.KeyCycle(i) }
-                        v.text("l_keys2", if s.key_cycle == 1 { "Cada vuelta sube una quinta: C, G, D, A... las 12 tonalidades." } else if s.key_cycle == 2 { "Cada vuelta sube una cuarta: C, F, Bb, Eb... como en el jazz." } else { "Cambia de tonalidad sola al terminar cada vuelta." }, small)
+                        v.text("l_keys", tx(l, "Key", "Tonalidad", "Tonalité", "调"), muted)
+                        segs(mut v, "key_cycle", KEY_CYCLES_L[l], s.key_cycle, look) { i => Msg.KeyCycle(i) }
+                        v.text("l_keys2", if s.key_cycle == 1 { tx(l, "Each loop goes up a fifth: C, G, D, A... all 12 keys.", "Cada vuelta sube una quinta: C, G, D, A... las 12 tonalidades.", "Chaque tour monte d'une quinte : C, G, D, A... les 12 tonalités.", "每遍升高五度：C、G、D、A……全部 12 个调。") } else if s.key_cycle == 2 { tx(l, "Each loop goes up a fourth: C, F, Bb, Eb... as in jazz.", "Cada vuelta sube una cuarta: C, F, Bb, Eb... como en el jazz.", "Chaque tour monte d'une quarte : C, F, Bb, Eb... comme en jazz.", "每遍升高四度：C、F、Bb、Eb……像爵士乐一样。") } else { tx(l, "Changes key by itself at the end of each loop.", "Cambia de tonalidad sola al terminar cada vuelta.", "Change de tonalité tout seul à la fin de chaque tour.", "每遍结束时自动换调。") }, small)
                     }
                     if s.mode == MODE_GROOVE || s.mode == MODE_WALK {
                         v.row("feel2", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                            v.text("l_tone", "Timbre", muted)
-                            if s.fretless { v.text("l_tone2", "Fretless (lo marca VISTA)", small) } else { segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) } }
+                            v.text("l_tone", tx(l, "Tone", "Timbre", "Timbre", "音色"), muted)
+                            if s.fretless { v.text("l_tone2", tx(l, "Fretless (set in VIEW)", "Fretless (lo marca VISTA)", "Fretless (réglé dans AFFICHAGE)", "无品（在视图中设置）"), small) } else { segs(mut v, "tone", TONE_NAMES_L[l], s.tone, look) { i => Msg.Tone(i) } }
                         }
                     }
                     }
                 }
                 v.col("c_time", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    card_head(mut v, 11, "TIEMPO", s.folded, head)
+                    card_head(mut v, 11, tx(l, "TIME", "TIEMPO", "TEMPO", "节奏"), s.folded, head)
                     if !card_folded(s.folded, 11) {
                     v.row("r_click", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                        label(mut v, "Metrónomo", muted)
-                        segs(mut v, "click_mode", CLICK_MODES, s.click_mode, look) { i => Msg.ClickMode(i) }
+                        label(mut v, tx(l, "Metronome", "Metrónomo", "Métronome", "节拍器"), muted)
+                        segs(mut v, "click_mode", CLICK_MODES_L[l], s.click_mode, look) { i => Msg.ClickMode(i) }
                     }
                     v.row("r_meter", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                        label(mut v, "Compás", muted)
+                        label(mut v, tx(l, "Meter", "Compás", "Mesure", "拍号"), muted)
                         if rhythm {
-                            v.text("meter_fixed", "4/4: los grooves y el slap están escritos en 4/4.", small)
+                            v.text("meter_fixed", tx(l, "4/4: grooves and slap are written in 4/4.", "4/4: los grooves y el slap están escritos en 4/4.", "4/4 : les grooves et le slap sont écrits en 4/4.", "4/4：律动和击勾弦都写成 4/4。"), small)
                         } else {
                             segs(mut v, "meter", METER_NAMES, s.meter, look) { i => Msg.Meter(i) }
                         }
@@ -1352,33 +1367,36 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         v.text("tip", time_tip(s), small)
                     }
                     v.row("r_input", ui.Box { gap: 12.0, align: .Start }) { mut v =>
-                        v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Entrada", muted) }
+                        v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", tx(l, "Input", "Entrada", "Entrée", "输入"), muted) }
                         if s.dev_count > 0 {
                             v.col("sc", ui.Box { gap: 6.0 }) { mut v =>
                                 segs_wrap(mut v, "dev", device_labels(s), if s.mic_dev == NONE { 0 } else { s.mic_dev + 1 }, look, 64) { i => Msg.MicDevice(i) }
                             }
                         } else {
-                            v.col("sc", ui.Box { pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Las entradas aparecen al activar el micrófono (Medir o Calibrar).", small) }
+                            v.col("sc", ui.Box { pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", tx(l, "The inputs appear when the microphone is on (Measure or Calibrate).", "Las entradas aparecen al activar el micrófono (Medir o Calibrar).", "Les entrées apparaissent quand le micro est activé (Mesurer ou Calibrer).", "打开麦克风后（测量或校准）会显示输入。"), small) }
                         }
                     }
                     v.row("r_me", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                        label(mut v, "Mi tiempo", muted)
-                        v.button_styled("measure", if s.tim_on { "Dejar de medir" } else { "Medir" }, if s.tim_on { btn_on } else { btn_quiet }, Msg.TimeToggle)
-                        v.button_styled("cal", if s.cal_left > 0 { "Calibrando…" } else { "Calibrar" }, btn_quiet, Msg.Calibrate)
+                        label(mut v, tx(l, "My timing", "Mi tiempo", "Mon tempo", "我的节奏"), muted)
+                        v.button_styled("measure", if s.tim_on { tx(l, "Stop measuring", "Dejar de medir", "Arrêter la mesure", "停止测量") } else { tx(l, "Measure", "Medir", "Mesurer", "测量") }, if s.tim_on { btn_on } else { btn_quiet }, Msg.TimeToggle)
+                        v.button_styled("cal", if s.cal_left > 0 { tx(l, "Calibrating…", "Calibrando…", "Calibrage…", "校准中…") } else { tx(l, "Calibrate", "Calibrar", "Calibrer", "校准") }, btn_quiet, Msg.Calibrate)
                         if s.tstats.n > 0 {
-                            v.button_styled("reset", "Reiniciar", btn_quiet, Msg.TimeReset)
+                            v.button_styled("reset", tx(l, "Reset", "Reiniciar", "Réinitialiser", "重置"), btn_quiet, Msg.TimeReset)
                         }
-                        v.text("lat", if s.lat_us == 0 { "Sin calibrar" } else { "Latencia calibrada: ${s.lat_us / 1000} ms" }, small)
+                        let lat = s.lat_us / 1000
+                        v.text("lat", if s.lat_us == 0 { tx(l, "Not calibrated", "Sin calibrar", "Non calibré", "未校准") } else { tx(l, "Calibrated latency: ${lat} ms", "Latencia calibrada: ${lat} ms", "Latence calibrée : ${lat} ms", "已校准延迟：${lat} ms") }, small)
                     }
                     if s.tim_on || s.tstats.n > 0 {
+                        let sixteenths = s.mode == MODE_GROOVE || s.mode == MODE_SLAP
+                        let left = s.cal_left
                         let status = if s.mic_failed {
-                            "No se pudo abrir el micrófono: revisá en Windows Configuración > Privacidad y seguridad > Micrófono."
+                            tx(l, "The microphone could not be opened: check Windows Settings > Privacy & security > Microphone.", "No se pudo abrir el micrófono: revisá en Windows Configuración > Privacidad y seguridad > Micrófono.", "Impossible d'ouvrir le micro : vérifiez dans Windows Paramètres > Confidentialité et sécurité > Microphone.", "无法打开麦克风：请检查 Windows 设置 > 隐私和安全性 > 麦克风。")
                         } else if s.cal_left > 0 {
-                            "Calibrando: tocá una nota corta justo con cada clic. Faltan ${s.cal_left}."
+                            tx(l, "Calibrating: play a short note right on each click. ${left} to go.", "Calibrando: tocá una nota corta justo con cada clic. Faltan ${left}.", "Calibrage : jouez une note courte pile sur chaque clic. Encore ${left}.", "校准中：在每声咔嗒时准确弹一个短音。还剩 ${left} 个。")
                         } else if !s.playing && s.tstats.n == 0 {
-                            "Tocá «Tocar» y empezá: cada nota se compara con el pulso${if s.mode == MODE_GROOVE || s.mode == MODE_SLAP { " (en semicorcheas)" } else { "" }}."
+                            tx(l, "Press «Play» and start: each note is compared with the beat${if sixteenths { " (in sixteenths)" } else { "" }}.", "Tocá «Tocar» y empezá: cada nota se compara con el pulso${if sixteenths { " (en semicorcheas)" } else { "" }}.", "Appuyez sur « Jouer » et commencez : chaque note est comparée à la pulsation${if sixteenths { " (en doubles croches)" } else { "" }}.", "按「播放」开始：每个音都会与节拍比较${if sixteenths { "（按十六分音符）" } else { "" }}。")
                         } else {
-                            feel_text(s.tstats)
+                            feel_text(l, s.tstats)
                         }
                         v.row("r_status", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                             label(mut v, "", muted)
@@ -1387,7 +1405,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         let shown = std.num.min(s.tstats.n, 16)
                         if shown > 0 {
                             v.row("r_hist", ui.Box { gap: 4.0, align: .Center }) { mut v =>
-                                label(mut v, "Últimas", muted)
+                                label(mut v, tx(l, "Latest", "Últimas", "Dernières", "最近"), muted)
                                 for k in 0..shown {
                                     // Oldest first, so the newest note lands on the right.
                                     let ms = hist_at(s.tstats.hist, shown - 1 - k)
@@ -1399,21 +1417,21 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             }
                             v.row("r_hist_key", ui.Box { gap: 16.0, align: .Center }) { mut v =>
                                 label(mut v, "", muted)
-                                chip(mut v, "a", sw_play, "a tiempo (±${ON_TIME_MS} ms)", small)
-                                chip(mut v, "b", sw_root, "adelantada", small)
-                                chip(mut v, "c", sw_pop, "atrasada", small)
+                                chip(mut v, "a", sw_play, tx(l, "on time (±${ON_TIME_MS} ms)", "a tiempo (±${ON_TIME_MS} ms)", "en place (±${ON_TIME_MS} ms)", "准确（±${ON_TIME_MS} ms）"), small)
+                                chip(mut v, "b", sw_root, tx(l, "early", "adelantada", "en avance", "抢拍"), small)
+                                chip(mut v, "c", sw_pop, tx(l, "late", "atrasada", "en retard", "拖拍"), small)
                             }
                         }
                         v.row("r_phones", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                             label(mut v, "", muted)
-                            v.text("t", "Usá auriculares o la entrada de una placa de audio: si el micrófono oye los parlantes, también mide el sonido de la app.", small)
+                            v.text("t", tx(l, "Use headphones or an audio interface input: if the microphone hears the speakers, it measures the app's sound too.", "Usá auriculares o la entrada de una placa de audio: si el micrófono oye los parlantes, también mide el sonido de la app.", "Utilisez un casque ou l'entrée d'une carte son : si le micro entend les enceintes, il mesure aussi le son de l'application.", "请使用耳机或声卡输入：如果麦克风听到扬声器，也会测量应用本身的声音。"), small)
                         }
                     }
                     }
                 }
             }
             if s.prefs_failed {
-                v.text("prefs", "No se pudieron guardar las preferencias en %APPDATA%\\BajoStudio.", small)
+                v.text("prefs", tx(l, "The preferences could not be saved in %APPDATA%\\BajoStudio.", "No se pudieron guardar las preferencias en %APPDATA%\\BajoStudio.", "Impossible d'enregistrer les préférences dans %APPDATA%\\BajoStudio.", "无法将偏好设置保存到 %APPDATA%\\BajoStudio。"), small)
             }
         }
         }
@@ -1423,48 +1441,53 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         v.row("transport", ui.Box { align: .Center, gap: 10.0, style: bar_style }) { mut v =>
             if tuner {
                 v.col("play_box", ui.Box { w: .Fixed { pt: 180.0 } }) { mut v =>
-                    v.button_styled("mic", if s.mic_on { "Dejar de escuchar" } else { "Escuchar" }, btn_primary, Msg.MicToggle)
+                    v.button_styled("mic", if s.mic_on { tx(l, "Stop listening", "Dejar de escuchar", "Arrêter l'écoute", "停止聆听") } else { tx(l, "Listen", "Escuchar", "Écouter", "聆听") }, btn_primary, Msg.MicToggle)
                 }
-                v.text("level", if s.mic_on { "Nivel de entrada: ${std.num.min(s.tuner_level / 3, 100)} %" } else { "El micrófono está apagado." }, muted)
+                let lvl = std.num.min(s.tuner_level / 3, 100)
+                v.text("level", if s.mic_on { tx(l, "Input level: ${lvl} %", "Nivel de entrada: ${lvl} %", "Niveau d'entrée : ${lvl} %", "输入电平：${lvl} %") } else { tx(l, "The microphone is off.", "El micrófono está apagado.", "Le micro est éteint.", "麦克风已关闭。") }, muted)
                 v.space()
-                v.text("tip", "Tocá una cuerda en la lista para escuchar su nota.", small)
+                v.text("tip", tx(l, "Click a string in the list to hear its note.", "Tocá una cuerda en la lista para escuchar su nota.", "Cliquez sur une corde de la liste pour entendre sa note.", "点击列表中的弦来听它的音。"), small)
             } else if ear {
-                v.button_styled("ear_new", "Nueva nota", btn_primary, Msg.EarNew)
-                v.button_styled("ear_again", "Repetir", btn_quiet, Msg.EarRepeat)
+                v.button_styled("ear_new", tx(l, "New note", "Nueva nota", "Nouvelle note", "新音"), btn_primary, Msg.EarNew)
+                v.button_styled("ear_again", tx(l, "Repeat", "Repetir", "Répéter", "重听"), btn_quiet, Msg.EarRepeat)
                 v.col("progress", ui.Box { w: .Fixed { pt: 220.0 } }) { mut v =>
-                    v.text("t", "Aciertos: ${s.ear_ok} de ${s.ear_tries}", strong)
+                    v.text("t", tx(l, "Right: ${s.ear_ok} of ${s.ear_tries}", "Aciertos: ${s.ear_ok} de ${s.ear_tries}", "Réussites : ${s.ear_ok} sur ${s.ear_tries}", "答对：${s.ear_ok} / ${s.ear_tries}"), strong)
                 }
             } else {
                 v.col("play_box", ui.Box { w: .Fixed { pt: 120.0 } }) { mut v =>
-                    v.button_styled("play", if s.playing { "Detener" } else { "Tocar" }, btn_primary, Msg.Play)
+                    v.button_styled("play", if s.playing { tx(l, "Stop", "Detener", "Arrêter", "停止") } else { tx(l, "Play", "Tocar", "Jouer", "播放") }, btn_primary, Msg.Play)
                 }
                 v.button_styled("slower", "−", btn_square, Msg.Slower)
                 v.col("bpm_box", ui.Box { w: .Fixed { pt: 72.0 }, align: .Center }) { mut v =>
                     v.text("bpm", "${s.bpm} BPM", strong)
                 }
                 v.button_styled("faster", "+", btn_square, Msg.Faster)
+                let cnt = (STEPS - s.counting) / 4 + 1
+                let bt = local / 4 + 1
+                let nh = hits.len()
+                let nn = notes.len()
                 let progress = if s.playing && s.counting > 0 {
-                    "Cuenta: ${(STEPS - s.counting) / 4 + 1}"
+                    tx(l, "Count: ${cnt}", "Cuenta: ${cnt}", "Décompte : ${cnt}", "预备：${cnt}")
                 } else if rhythm {
                     if s.playing {
-                        "Compás ${bar + 1}/${bars} · tiempo ${local / 4 + 1}"
+                        tx(l, "Bar ${bar + 1}/${bars} · beat ${bt}", "Compás ${bar + 1}/${bars} · tiempo ${bt}", "Mesure ${bar + 1}/${bars} · temps ${bt}", "第 ${bar + 1}/${bars} 小节 · 第 ${bt} 拍")
                     } else if bars > 1 {
-                        "${bars} compases"
+                        tx(l, "${bars} bars", "${bars} compases", "${bars} mesures", "${bars} 小节")
                     } else {
-                        "${hits.len()} golpes por compás"
+                        tx(l, "${nh} hits per bar", "${nh} golpes por compás", "${nh} coups par mesure", "每小节 ${nh} 下")
                     }
                 } else if has_current {
-                    "Nota ${s.step + 1} de ${notes.len()}"
+                    tx(l, "Note ${s.step + 1} of ${nn}", "Nota ${s.step + 1} de ${nn}", "Note ${s.step + 1} sur ${nn}", "第 ${s.step + 1} / ${nn} 个音")
                 } else {
-                    "${notes.len()} notas"
+                    tx(l, "${nn} notes", "${nn} notas", "${nn} notes", "${nn} 个音")
                 }
                 v.col("progress", ui.Box { w: .Fixed { pt: 200.0 } }) { mut v => v.text("t", progress, muted) }
                 if s.tim_on {
                     level_meter(mut v, s.mic_level, meter_off, meter_ok, meter_bad)
                 }
                 v.space()
-                v.button_styled("clk", "Metrónomo", if s.click { btn_on } else { btn_quiet }, Msg.ToggleClick)
-                v.button_styled("count", "Cuenta previa", if s.count_in { btn_on } else { btn_quiet }, Msg.ToggleCountIn)
+                v.button_styled("clk", tx(l, "Metronome", "Metrónomo", "Métronome", "节拍器"), if s.click { btn_on } else { btn_quiet }, Msg.ToggleClick)
+                v.button_styled("count", tx(l, "Count-in", "Cuenta previa", "Décompte", "预备拍"), if s.count_in { btn_on } else { btn_quiet }, Msg.ToggleCountIn)
             }
         }
     }
@@ -1495,25 +1518,28 @@ fn level_meter(mut v: ui.View<Msg>, level: u64, track: ui.StyleId, fill: ui.Styl
 
 /// One line on what the time settings do right now.
 fn time_tip(s: State) -> str {
+    let l = s.lang
     let style = style_of(s)
+    // DRUM_CHOICES_L lists "No" and "Auto" first, then the styles.
+    let dn = if style == NONE { "" } else { DRUM_CHOICES_L[l][style + 2] }
     let drums = if style == NONE {
         ""
     } else if s.drums == 1 {
-        "Batería: ${DRUM_STYLES[style]} (sigue al estilo). "
+        tx(l, "Drums: ${dn} (follows the style). ", "Batería: ${dn} (sigue al estilo). ", "Batterie : ${dn} (suit le style). ", "鼓：${dn}（跟随风格）。")
     } else {
-        "Batería: ${DRUM_STYLES[style]}. "
+        tx(l, "Drums: ${dn}. ", "Batería: ${dn}. ", "Batterie : ${dn}. ", "鼓：${dn}。")
     }
-    let swung = if style != NONE && s.swing == 0 && swing_of(s) == 1 { "Con swing de corcheas. " } else { "" }
+    let swung = if style != NONE && s.swing == 0 && swing_of(s) == 1 { tx(l, "With eighth-note swing. ", "Con swing de corcheas. ", "Avec swing de croches. ", "八分音符摇摆。") } else { "" }
     let click = if !s.click {
-        "El metrónomo está apagado (botón Metrónomo, abajo)."
+        tx(l, "The metronome is off (Metronome button, below).", "El metrónomo está apagado (botón Metrónomo, abajo).", "Le métronome est éteint (bouton Métronome, en bas).", "节拍器已关闭（下方的节拍器按钮）。")
     } else if s.click_mode == 1 {
-        "Clic solo en 2 y 4, como el contratiempo de un baterista."
+        tx(l, "Click only on 2 and 4, like a drummer's backbeat.", "Clic solo en 2 y 4, como el contratiempo de un baterista.", "Clic seulement sur 2 et 4, comme le contretemps d'un batteur.", "只在第二、四拍响，像鼓手的反拍。")
     } else if s.click_mode == 2 {
-        "Clic solo en el 1: el resto del compás lo sostenés vos."
+        tx(l, "Click only on 1: you hold the rest of the bar.", "Clic solo en el 1: el resto del compás lo sostenés vos.", "Clic seulement sur le 1 : vous tenez le reste de la mesure.", "只在第一拍响：小节其余部分由你保持。")
     } else if s.click_mode == CLICK_GAPS {
-        "Dos compases con clic y dos en silencio (también calla la batería): al volver, ¿seguís a tempo?"
+        tx(l, "Two bars with click and two in silence (the drums stop too): when it comes back, are you still in time?", "Dos compases con clic y dos en silencio (también calla la batería): al volver, ¿seguís a tempo?", "Deux mesures avec clic et deux en silence (la batterie se tait aussi) : au retour, êtes-vous toujours en place ?", "两小节有节拍声，两小节静音（鼓也停）：回来时你还在拍上吗？")
     } else {
-        "Clic en cada tiempo, más fuerte en el 1."
+        tx(l, "Click on every beat, louder on 1.", "Clic en cada tiempo, más fuerte en el 1.", "Clic sur chaque temps, plus fort sur le 1.", "每拍都响，第一拍更响。")
     }
     "${drums}${swung}${click}"
 }
@@ -1687,17 +1713,19 @@ fn load_devices(mut s: State) needs { BassAudio } {
     s.dev_count = n
 }
 
-/// "Predeterminada" and the device names, for the input selector.
+/// "Default" and the device names, for the input selector.
 fn device_labels(s: State) -> Vec<str> {
-    let out: Vec<str> = ["Predeterminada"]
+    let l = s.lang
+    let out: Vec<str> = [tx(l, "Default", "Predeterminada", "Par défaut", "默认")]
     for i in 0..s.dev_count {
         let len = (s.dev_lens >> (i * 7)) & 127
         let bytes: Vec<u8> = []
         for k in 0..len {
             bytes.push(s.dev_buf[i * 64 + k])
         }
-        let name = try { std.text.from_utf8(bytes)? } catch { std.Malformed { .. } => "Entrada ${i + 1}" }
-        out.push(if name.len() == 0 { "Entrada ${i + 1}" } else { name })
+        let fallback = tx(l, "Input ${i + 1}", "Entrada ${i + 1}", "Entrée ${i + 1}", "输入 ${i + 1}")
+        let name = try { std.text.from_utf8(bytes)? } catch { std.Malformed { .. } => fallback.clone() }
+        out.push(if name.len() == 0 { fallback } else { name })
     }
     out
 }
@@ -1869,6 +1897,7 @@ fn prefs_of(s: State) -> Prefs {
         lefty: s.lefty
         fretless: s.fretless
         folded: s.folded
+        lang: s.lang
     }
 }
 
@@ -1911,6 +1940,7 @@ fn state_from(p: Prefs, seed: u64) -> State {
         lefty: p.lefty
         fretless: p.fretless
         folded: p.folded
+        lang: p.lang
         seed: seed
     }
 }
@@ -2223,6 +2253,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         .Hand(i) => s.lefty = i == 1
         .ToggleFretless => s.fretless = !s.fretless
         .FoldCard(id) => s.folded = fold_toggle(s.folded, id)
+        .Lang(i) => s.lang = i
         .Slower => {
             if s.bpm > 40 {
                 s.bpm -= 10
@@ -2319,8 +2350,9 @@ priv fn inst_from_args(args: [str]) -> u64 {
     inst
 }
 
-/// Mode picked on the command line: `groove`, `blues` (a groove over the 12-bar blues),
-/// `slap` or `oido`; NONE when absent.
+/// Mode picked on the command line, in English or Spanish: `scales`/`escalas`, `groove`,
+/// `blues` (a groove over the 12-bar blues), `walking`, `slap`, `ear`/`oido` or
+/// `tuner`/`afinador`; NONE when absent.
 priv fn mode_from_args(args: [str]) -> u64 {
     for a in args {
         if a == "groove" || a == "blues" {
@@ -2329,16 +2361,16 @@ priv fn mode_from_args(args: [str]) -> u64 {
         if a == "slap" {
             return MODE_SLAP
         }
-        if a == "oido" {
+        if a == "ear" || a == "oido" {
             return MODE_EAR
         }
-        if a == "afinador" {
+        if a == "tuner" || a == "afinador" {
             return MODE_TUNER
         }
         if a == "walking" || a == "jazz" {
             return MODE_WALK
         }
-        if a == "escalas" {
+        if a == "scales" || a == "escalas" {
             return MODE_SCALES
         }
     }
@@ -2395,6 +2427,9 @@ test "choices from the command line" {
     assert mode_from_args(["5", "groove"]) == MODE_GROOVE
     assert mode_from_args(["slap"]) == MODE_SLAP
     assert mode_from_args(["oido"]) == MODE_EAR
+    assert mode_from_args(["ear"]) == MODE_EAR
+    assert mode_from_args(["tuner"]) == MODE_TUNER
+    assert mode_from_args(["scales"]) == MODE_SCALES
     assert mode_from_args(["escalas"]) == MODE_SCALES
     assert mode_from_args(["walking"]) == MODE_WALK
     assert mode_from_args(["5"]) == NONE

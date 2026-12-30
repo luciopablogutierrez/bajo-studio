@@ -76,15 +76,19 @@ pub fn ms_text(ms: i64) -> str {
 }
 
 /// One line on the measured feel.
-pub fn feel_text(s: TimeStats) -> str {
+pub fn feel_text(l: u64, s: TimeStats) -> str {
     if s.n == 0 {
-        return "Todavía no se midió ninguna nota."
+        return tx(l, "No note has been measured yet.", "Todavía no se midió ninguna nota.", "Aucune note n'a encore été mesurée.", "还没有测量任何音。")
     }
     let mean = stats_mean(s)
-    let lean = if mean < -10 { "Venís adelantado" } else if mean > 10 { "Venís atrasado" } else { "Estás centrado" }
-    "${lean}: promedio ${ms_text(mean)}, desvío ${stats_spread(s)} ms. ${s.on_time * 100 / s.n} % de ${s.n} notas a tiempo (±${ON_TIME_MS} ms)."
+    let early = mean < -10
+    let late = mean > 10
+    let lean = if early { tx(l, "You are rushing", "Venís adelantado", "Vous êtes en avance", "你抢拍了") } else if late { tx(l, "You are dragging", "Venís atrasado", "Vous êtes en retard", "你拖拍了") } else { tx(l, "You are centred", "Estás centrado", "Vous êtes centré", "你很准") }
+    let avg = ms_text(mean)
+    let spread = stats_spread(s)
+    let pct = s.on_time * 100 / s.n
+    tx(l, "${lean}: average ${avg}, spread ${spread} ms. ${pct} % of ${s.n} notes on time (±${ON_TIME_MS} ms).", "${lean}: promedio ${avg}, desvío ${spread} ms. ${pct} % de ${s.n} notas a tiempo (±${ON_TIME_MS} ms).", "${lean} : moyenne ${avg}, écart ${spread} ms. ${pct} % de ${s.n} notes en place (±${ON_TIME_MS} ms).", "${lean}：平均 ${avg}，偏差 ${spread} ms。${s.n} 个音中 ${pct} % 准确（±${ON_TIME_MS} ms）。")
 }
-
 test "deviation from the grid" {
     // A 500 ms beat (120 BPM) anchored at 1 s.
     let anchor: i64 = 1000000
@@ -112,5 +116,5 @@ test "history and statistics" {
     assert stats_mean(s) == 0
     assert stats_spread(s) > 25
     assert ms_text(-8) == "−8 ms"
-    assert feel_text(TimeStats {}) == "Todavía no se midió ninguna nota."
+    assert feel_text(LANG_ES, TimeStats {}) == "Todavía no se midió ninguna nota."
 }

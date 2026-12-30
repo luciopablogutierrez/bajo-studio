@@ -3,23 +3,25 @@ namespace studio
 // Modal theory for the Escalas card: the tone/semitone formula, the characteristic note,
 // note spelling by key, the chords built on each degree and the parent scale of a mode.
 
-/// One step of the formula: "sT" a semitone, "T" a tone, "T+sT" a tone and a half.
-pub fn step_name(n: u64) -> str {
+/// One step of the formula, in the language's own short names: in Spanish "sT" a semitone,
+/// "T" a tone, "T+sT" a tone and a half (English W and H, French T and ½T, Chinese 全 and 半).
+pub fn step_name(l: u64, n: u64) -> str {
+    let half = tx(l, "H", "sT", "½T", "半")
+    let whole = tx(l, "W", "T", "T", "全")
     if n == 1 {
-        "sT"
+        half
     } else if n == 2 {
-        "T"
+        whole
     } else if n == 3 {
-        "T+sT"
+        "${whole}+${half}"
     } else if n == 4 {
-        "2T"
+        "2${whole}"
     } else {
-        "${n} sT"
+        "${n} ${half}"
     }
 }
-
 /// The distances between consecutive scale notes, up to the octave: "T  T  sT  T  T  T  sT".
-pub fn step_formula(scale: u64) -> str {
+pub fn step_formula(l: u64, scale: u64) -> str {
     let m = scale_mask(scale)
     let out: str = ""
     let prev: u64 = 0
@@ -28,7 +30,7 @@ pub fn step_formula(scale: u64) -> str {
             if !out.is_empty() {
                 out.push("  ")
             }
-            out.push(step_name(i - prev))
+            out.push(step_name(l, i - prev))
             prev = i
         }
     }
@@ -362,8 +364,6 @@ priv fn mode_family(k: u64) -> Vec<u64> {
     }
 }
 
-const PARENT_NAMES: [str; 4] = ["mayor", "menor melódica", "menor armónica", "penta mayor"]
-
 /// Family (0..3) times 16 plus the degree of a scale among the modes above, or NONE.
 priv fn mode_of(scale: u64) -> u64 {
     let sc = if scale == 0 { 8 } else if scale == 1 { 11 } else { scale }
@@ -378,14 +378,16 @@ priv fn mode_of(scale: u64) -> u64 {
     NONE
 }
 
-/// Ordinal for a degree: "2.º".
-priv fn ordinal(d: u64) -> str {
-    "${d + 1}.º"
+/// Ordinal for a degree: "2nd", "2.º", "2e", "第2".
+priv fn ordinal(l: u64, d: u64) -> str {
+    let n = d + 1
+    let en = if n == 1 { "1st" } else if n == 2 { "2nd" } else if n == 3 { "3rd" } else { "${n}th" }
+    tx(l, en, "${n}.º", if n == 1 { "1er" } else { "${n}e" }, "第${n}")
 }
 
 /// One line on where the scale comes from: its relative or the scale it is a mode of.
 /// Empty for scales outside these families.
-pub fn parent_text(root: u64, scale: u64) -> str {
+pub fn parent_text(l: u64, root: u64, scale: u64) -> str {
     let code = mode_of(scale)
     if code == NONE {
         return ""
@@ -396,30 +398,34 @@ pub fn parent_text(root: u64, scale: u64) -> str {
     let parent = list[0]
     let piv = scale_intervals(parent)
     let proot = (root + 12 - piv[d]) % 12
-    let pname = "${spell_root(proot, parent)} ${PARENT_NAMES[k]}"
+    let pname = "${spell_root(proot, parent)} ${PARENT_NAMES_L[l][k]}"
+    let ord = ordinal(l, d)
     if k == 0 && d == 0 {
-        let rel = (root + 9) % 12
-        "Relativa menor: ${spell_root(rel, 11)} menor, con las mismas notas."
+        let rel = spell_root((root + 9) % 12, 11)
+        tx(l, "Relative minor: ${rel} minor, with the same notes.", "Relativa menor: ${rel} menor, con las mismas notas.", "Relative mineure : ${rel} mineur, avec les mêmes notes.", "关系小调：${rel} 小调，音相同。")
     } else if k == 0 && d == 5 {
-        "Relativa mayor: ${pname}. Es su 6.º grado: mismas notas, otro centro."
+        tx(l, "Relative major: ${pname}. It is its 6th degree: same notes, another centre.", "Relativa mayor: ${pname}. Es su 6.º grado: mismas notas, otro centro.", "Relative majeure : ${pname}. C'est son 6e degré : mêmes notes, autre centre.", "关系大调：${pname}。是它的第6级：音相同，中心不同。")
     } else if k == 3 && d == 0 {
-        "Relativa menor: ${spell_root((root + 9) % 12, 3)} penta menor, con las mismas notas."
+        let rel = spell_root((root + 9) % 12, 3)
+        let pm = tx(l, "minor penta", "penta menor", "penta mineure", "小调五声")
+        tx(l, "Relative minor: ${rel} ${pm}, with the same notes.", "Relativa menor: ${rel} ${pm}, con las mismas notas.", "Relative mineure : ${rel} ${pm}, avec les mêmes notes.", "关系小调：${rel} ${pm}，音相同。")
     } else if k == 3 && d == 4 {
-        "Relativa mayor: ${pname}, con las mismas notas."
+        tx(l, "Relative major: ${pname}, with the same notes.", "Relativa mayor: ${pname}, con las mismas notas.", "Relative majeure : ${pname}, avec les mêmes notes.", "关系大调：${pname}，音相同。")
     } else if d == 0 {
-        "Cada grado de esta escala da un modo: el ${ordinal(4)} es ${spell_root((root + scale_intervals(parent)[4]) % 12, list[4])} ${SCALE_NAMES[list[4]]}."
+        let fifth = "${spell_root((root + scale_intervals(parent)[4]) % 12, list[4])} ${SCALE_NAMES_L[l][list[4]]}"
+        let o5 = ordinal(l, 4)
+        tx(l, "Each degree of this scale gives a mode: the ${o5} is ${fifth}.", "Cada grado de esta escala da un modo: el ${o5} es ${fifth}.", "Chaque degré de cette gamme donne un mode : le ${o5} est ${fifth}.", "这个音阶的每一级都构成一个调式：第5级是 ${fifth}。")
     } else if k == 3 {
-        "Mismas notas que ${pname}: es su ${ordinal(d)} modo."
+        tx(l, "Same notes as ${pname}: it is its ${ord} mode.", "Mismas notas que ${pname}: es su ${ord} modo.", "Mêmes notes que ${pname} : c'est son ${ord} mode.", "与 ${pname} 音相同：是它的${ord}个调式。")
     } else {
-        "Mismas notas que ${pname}: es su ${ordinal(d)} grado."
+        tx(l, "Same notes as ${pname}: it is its ${ord} degree.", "Mismas notas que ${pname}: es su ${ord} grado.", "Mêmes notes que ${pname} : c'est son ${ord} degré.", "与 ${pname} 音相同：是它的${ord}级。")
     }
 }
-
 test "step formulas" {
-    assert step_formula(0) == "T  T  sT  T  T  T  sT"
-    assert step_formula(5) == "T  sT  T  T  T  sT  T"
-    assert step_formula(3) == "T+sT  T  T  T+sT  T"
-    assert step_formula(20) == "T  sT  T  T  sT  T+sT  sT"
+    assert step_formula(LANG_ES, 0) == "T  T  sT  T  T  T  sT"
+    assert step_formula(LANG_ES, 5) == "T  sT  T  T  T  sT  T"
+    assert step_formula(LANG_ES, 3) == "T+sT  T  T  T+sT  T"
+    assert step_formula(LANG_ES, 20) == "T  sT  T  T  sT  T+sT  sT"
     assert note_count(43) == 12
 }
 
@@ -466,11 +472,11 @@ test "harmonization" {
 }
 
 test "parent scales" {
-    assert parent_text(2, 5) == "Mismas notas que C mayor: es su 2.º grado."
-    assert parent_text(0, 0) == "Relativa menor: A menor, con las mismas notas."
-    assert parent_text(9, 1) == "Relativa mayor: C mayor. Es su 6.º grado: mismas notas, otro centro."
-    assert parent_text(4, 24) == "Mismas notas que A menor armónica: es su 5.º grado."
-    assert parent_text(9, 3) == "Relativa mayor: C penta mayor, con las mismas notas."
-    assert parent_text(4, 58) == "Mismas notas que C penta mayor: es su 3.º modo."
-    assert parent_text(0, 48) == ""
+    assert parent_text(LANG_ES, 2, 5) == "Mismas notas que C mayor: es su 2.º grado."
+    assert parent_text(LANG_ES, 0, 0) == "Relativa menor: A menor, con las mismas notas."
+    assert parent_text(LANG_ES, 9, 1) == "Relativa mayor: C mayor. Es su 6.º grado: mismas notas, otro centro."
+    assert parent_text(LANG_ES, 4, 24) == "Mismas notas que A menor armónica: es su 5.º grado."
+    assert parent_text(LANG_ES, 9, 3) == "Relativa mayor: C penta mayor, con las mismas notas."
+    assert parent_text(LANG_ES, 4, 58) == "Mismas notas que C penta mayor: es su 3.º modo."
+    assert parent_text(LANG_ES, 0, 48) == ""
 }
