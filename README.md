@@ -1,0 +1,124 @@
+<div align="center">
+
+<img src="assets/logo.png" alt="Logo de Bajo Studio" width="128">
+
+# Bajo Studio
+
+Una app de escritorio para practicar bajo: escalas, grooves, slap y oído sobre un mástil interactivo, con sonido y metrónomo.
+
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
+![Hecha en Blood](https://img.shields.io/badge/hecha%20en-Blood-c2410c)
+![Escalas](https://img.shields.io/badge/escalas-58-f0a430)
+![Bajo de 4, 5 y 6 cuerdas](https://img.shields.io/badge/bajo-4%20%C2%B7%205%20%C2%B7%206%20cuerdas-40d0c4)
+
+<img src="assets/screenshots/slap.png" alt="Modo Slap: el mástil con la caja del ejercicio y la grilla rítmica coloreada por técnica" width="820">
+
+</div>
+
+## Qué tiene
+
+Bajo Studio muestra el mástil completo, hasta el traste 15, y marca qué tocar y cuándo. Cada nota se puede tocar con un clic, y la que suena se ilumina en turquesa.
+
+| Modo | Para qué sirve |
+|---|---|
+| **Escalas** | 58 escalas en 8 familias y 5 posiciones por escala. Las recorrés subiendo, bajando, de ida y vuelta, en una octava o en arpegio. Podés ver los nombres de las notas, los grados o los dedos sugeridos. |
+| **Grooves** | Rock, soul, funk, blues y reggae en semicorcheas, sobre seis progresiones: un acorde, blues de 12 compases, I–IV–V, I–V–vi–IV, ii–V–I e i–bIII–iv–V. El mástil resalta la forma de la mano en cada acorde. |
+| **Slap** | 30 ejercicios en dos niveles: fundamentos (pulgar, octavas, ghost notes), técnicas (ligados, slides, doble pulgar, mano izquierda) y estilos (funk, disco). La grilla tiene un color por técnica. |
+| **Oído** | Suena la tónica y después una nota de la escala dentro de la posición. La buscás en el mástil y la app lleva el registro de tus últimas 10 respuestas. |
+
+Y además:
+
+- Bajo de 4 cuerdas (E A D G), 5 (B E A D G) o 6 (B E A D G C).
+- Las 12 tónicas y las escalas que existen, de las básicas a las más raras. Hay pentatónicas y blues, los siete modos griegos, los modos de la menor melódica y de la menor armónica, escalas exóticas (húngaras, napolitanas, persa, enigmática), simétricas (tonos enteros, disminuidas, aumentada), bebop y escalas orientales (hirajoshi, in sen, pelog y otras).
+- Los grados se escriben como corresponde en cada escala (#4 en la lidia, #2 y #5 en la alterada, bb7 en la ultralocria) y el acorde de la escala sale con su nombre: maj7#5, m7b5, dim7, 7sus4...
+- Metrónomo, cuenta previa, swing de corcheas o de semicorcheas, y tempo que sube solo cada dos vueltas.
+- Sonido sintetizado en tiempo real con tres timbres (cálido, brillante y con púa) y golpes de slap propios: pulgar, pop, nota muerta, hammer-on, pull-off y slide.
+- Guarda tus preferencias y las recupera al volver a abrir la app.
+
+<table>
+<tr>
+<td><img src="assets/screenshots/escalas.png" alt="Modo Escalas en un bajo de 5 cuerdas" width="400"></td>
+<td><img src="assets/screenshots/grooves.png" alt="Modo Grooves con un blues de 12 compases" width="400"></td>
+</tr>
+<tr>
+<td align="center">Escalas</td>
+<td align="center">Grooves</td>
+</tr>
+<tr>
+<td><img src="assets/screenshots/oido.png" alt="Modo Oído con las notas a adivinar marcadas con signos de pregunta" width="400"></td>
+<td><img src="assets/screenshots/slap.png" alt="Modo Slap con el patrón 1 del ejercicio" width="400"></td>
+</tr>
+<tr>
+<td align="center">Oído</td>
+<td align="center">Slap</td>
+</tr>
+</table>
+
+## Cómo usarla
+
+Abrí `bajo-studio.exe`. Arriba elegís el modo, abajo tenés **Tocar**, el tempo y el metrónomo, siempre a la vista, y en el medio está el mástil con la configuración debajo.
+
+También podés abrirla directo en un modo o con otro bajo:
+
+```powershell
+bajo-studio.exe 5 slap      # bajo de 5 cuerdas, modo Slap
+bajo-studio.exe 6 groove    # bajo de 6 cuerdas, modo Grooves
+bajo-studio.exe blues       # Grooves con el blues de 12 compases
+bajo-studio.exe oido        # entrenamiento de oído
+```
+
+Las preferencias se guardan en `%APPDATA%\BajoStudio\prefs.json`.
+
+## Compilar desde el código
+
+Bajo Studio está escrita en [Blood](https://github.com/anomalyco/blood), un lenguaje que compila a código nativo, y usa su biblioteca de interfaz `pkg/ui`, que en Windows dibuja con Direct3D 12.
+
+Vas a necesitar:
+
+- Windows 10 u 11 de 64 bits.
+- [Blood](https://github.com/anomalyco/blood) 0.0.26 o posterior (seguí las instrucciones de instalación de su repositorio).
+- LLVM con `clang` (`winget install LLVM.LLVM`).
+- Visual Studio Build Tools con "Desarrollo para el escritorio con C++" y el Windows SDK.
+
+Después:
+
+```powershell
+git clone https://github.com/luciopablogutierrez/bajo-studio.git
+cd bajo-studio
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
+.\bajo-studio.exe
+```
+
+`tools\build.ps1` compila la app y le incrusta el ícono. Para armar una versión portable con instalador, que no pide permisos de administrador, corré `tools\package.ps1`: deja `dist\BajoStudio-portable.zip`.
+
+## Cómo está hecha
+
+| Archivo | Qué hay |
+|---|---|
+| `theory.blood` | Notas, afinaciones, las 58 escalas con sus familias, posiciones, patrones, grados y acordes. |
+| `groove.blood` | Grooves en semicorcheas, swing y subida de tempo. |
+| `progression.blood` | Progresiones y la nota de cada grado sobre cada acorde. |
+| `slap.blood` | Los 30 ejercicios de slap, sus técnicas y sus consejos. |
+| `synth.blood` | El sintetizador: notas de bajo, golpes de slap y el clic del metrónomo. |
+| `prefs.blood` | Lectura y guardado de preferencias. |
+| `main.blood` | Estado, interfaz y reproducción. |
+| `audio_win.c` | Mezclador de audio con waveOut (bajo y metrónomo en voces separadas) y el ícono de la ventana. |
+| `tools/` | Compilación, empaquetado, el logo (`logo.ps1`) y el que incrusta el ícono en el `.exe` (`seticon.c`). |
+
+El sonido se sintetiza en Blood y el C solo mezcla y manda los buffers a la placa de sonido, en bloques de 10 ms.
+
+## Colaborar
+
+Todo aporte suma: nuevos grooves o ejercicios de slap, escalas que falten, mejoras de sonido o de interfaz, y reportes de errores.
+
+1. Hacé un fork y creá una rama para tu cambio.
+2. Antes de mandarlo, corré:
+   ```powershell
+   blood check
+   blood test
+   blood lint
+   ```
+   Tienen que pasar los tres sin errores ni warnings.
+3. Abrí un pull request que cuente qué cambiaste y cómo lo probaste. Si toca la interfaz, sumá una captura (`bajo-studio.exe <modo> --headless-render captura.png --frames 3` la genera sin abrir la ventana).
+
+Si encontrás un error o tenés una idea, abrí un [issue](https://github.com/luciopablogutierrez/bajo-studio/issues).
