@@ -90,6 +90,30 @@ And also:
 <td align="center">Walking</td>
 <td align="center">Tuner</td>
 </tr>
+<tr>
+<td><img src="assets/screenshots/staff.png" alt="Bb major run on the staff in bass clef, with its tablature below" width="400"></td>
+<td><img src="assets/screenshots/tecnica.png" alt="Technique mode: a finger-order exercise across the strings" width="400"></td>
+</tr>
+<tr>
+<td align="center">Staff and tab</td>
+<td align="center">Technique</td>
+</tr>
+<tr>
+<td><img src="assets/screenshots/encontrar.png" alt="Ear mode, Find the note: a blank neck where you click the note you hear" width="400"></td>
+<td><img src="assets/screenshots/practica.png" alt="Practice session with its timer, the current block and the seven-day log (sample data)" width="400"></td>
+</tr>
+<tr>
+<td align="center">Find the note</td>
+<td align="center">Practice session (sample log)</td>
+</tr>
+<tr>
+<td><img src="assets/screenshots/about.png" alt="About panel with the version, the license and the author" width="400"></td>
+<td></td>
+</tr>
+<tr>
+<td align="center">About</td>
+<td></td>
+</tr>
 </table>
 
 ## How to use it

@@ -7,7 +7,7 @@ const LEGEND_H: f32 = 34.0
 const MAX_BPM: u64 = 240
 
 /// The version shown in About; keep it equal to package.blood's and to the release tag.
-const APP_VERSION: str = "1.0.0"
+const APP_VERSION: str = "1.0.1"
 
 const MODE_SCALES: u64 = 0
 const MODE_GROOVE: u64 = 1
@@ -576,6 +576,11 @@ test "cards fold and unfold one at a time" {
 }
 
 /// A colour swatch and its caption, for the legends.
+/// A small coloured badge: the box paints the background, the text sits inside.
+fn badge(mut v: ui.View<Msg>, key: str, text: str, box_st: ui.StyleId, text_st: ui.StyleId) {
+    v.col(key, ui.Box { w: .Hug, align: .Center, style: box_st }) { mut v => v.text("t", text, text_st) }
+}
+
 fn chip(mut v: ui.View<Msg>, key: str, swatch: ui.StyleId, text: str, st: ui.StyleId) {
     v.row(key, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
         v.col("sw", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: swatch }) { mut _v => }
@@ -782,9 +787,12 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let kick_both = v.style(ui.Style { bg: .Some(amber), ..cell_st })
     let strip_dark = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
     // Ear-training history.
-    let hist = ui.Style { radius: 4.0, pad: ui.Insets.xy(7.0, 2.0), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
-    let hist_ok = v.style(ui.Style { bg: .Some(amber), color: .Some(ink), ..hist })
-    let hist_bad = v.style(ui.Style { bg: .Some(cream.with_alpha(0.12)), color: .Some(cream.with_alpha(0.7)), ..hist })
+    // A text does not paint its own background: each badge is a box with the colour and a text in it.
+    let hist = ui.Style { radius: 4.0, pad: ui.Insets.xy(7.0, 2.0) }
+    let hist_ok = v.style(ui.Style { bg: .Some(amber), ..hist })
+    let hist_bad = v.style(ui.Style { bg: .Some(cream.with_alpha(0.12)), ..hist })
+    let hist_ok_t = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
+    let hist_bad_t = v.style(ui.Style { color: .Some(cream.with_alpha(0.7)), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
 
     let n = string_count(s.inst)
     let ch = cell_h(s.inst)
@@ -1367,7 +1375,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             // Oldest first, so the newest answer lands on the right.
                             let bit = shown - 1 - i
                             let ok = bit_of(s.ear_hist, bit)
-                            v.text("h${i}", if ok { "✓" } else { "✗" }, if ok { hist_ok } else { hist_bad })
+                            badge(mut v, "h${i}", if ok { "✓" } else { "✗" }, if ok { hist_ok } else { hist_bad }, if ok { hist_ok_t } else { hist_bad_t })
                         }
                         if s.ear_tries > 0 {
                             v.spacer("g", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
@@ -1622,7 +1630,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     for i in 0..LOG_DAYS {
                         // Oldest first, today on the right.
                         let m = log_get(s.log_min, LOG_DAYS - 1 - i)
-                        v.text("d${i}", "${m}′", if m > 0 { hist_ok } else { hist_bad })
+                        badge(mut v, "d${i}", "${m}′", if m > 0 { hist_ok } else { hist_bad }, if m > 0 { hist_ok_t } else { hist_bad_t })
                     }
                     v.spacer("g", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
                     let st = streak(s.log_min)
