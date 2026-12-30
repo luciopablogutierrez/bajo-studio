@@ -161,3 +161,9 @@ If you find a bug or have an idea, open an [issue](https://github.com/luciopablo
 ## License
 
 [MIT](LICENSE) © 2026 Lucio Gutierrez. You may use, modify and redistribute the code as long as you keep the copyright notice.
+
+<div align="center">
+
+Made with ❤️ and a 🎸 bass by **Lucio Gutierrez**
+
+</div>
