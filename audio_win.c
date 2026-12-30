@@ -317,6 +317,11 @@ int32_t bass_today(void) {
     return (int32_t)((u.QuadPart / 10000000ULL - 11644473600ULL) / 86400ULL);
 }
 
+/* Which system the app runs on: 0 Windows, 1 macOS. Picks the help texts. */
+int32_t bass_platform(void) {
+    return 0;
+}
+
 static void find_onsets(const int16_t *x, size_t n, int64_t end_us) {
     const float fast_k = 0.0113f, slow_k = 0.00038f;   /* about 2 ms and 60 ms */
     int peak = 0;

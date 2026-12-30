@@ -1,0 +1,56 @@
+name: macOS build
+
+# Checks, tests and builds the macOS app on a GitHub Mac (Apple Silicon).
+# On a published release it also attaches BajoStudio-mac.zip to it.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-14
+    env:
+      BLOOD_VERSION: 0.0.26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh" -o /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version "${BLOOD_VERSION}"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Check
+        run: blood check
+
+      - name: Test
+        run: blood test
+
+      - name: Build the app
+        run: sh tools/build-mac.sh
+
+      - name: Screenshot without a window
+        run: |
+          "dist/Bajo Studio.app/Contents/MacOS/bajo-studio" --headless-render dist/mac-preview.png --frames 3 || true
+          ls -l dist/mac-preview.png || echo "no headless render on this runner"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BajoStudio-mac
+          path: |
+            dist/BajoStudio-mac.zip
+            dist/mac-preview.png
+          if-no-files-found: warn
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/BajoStudio-mac.zip --clobber

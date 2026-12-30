@@ -19,7 +19,7 @@ const MODE_TUNER: u64 = 5
 /// Tabs left to right (new modes take new indices, so saved preferences keep their meaning).
 const TAB_ORDER: [u64; 6] = [0, 1, 4, 2, 3, 5]
 
-/// Speaker output, in audio_win.c (Windows waveOut). A `[i16]` passes pointer and length.
+/// Speaker output, in audio_win.c (Windows waveOut) or audio_mac.c (macOS CoreAudio). A `[i16]` passes pointer and length.
 /// The bass and the metronome are separate voices, mixed in C.
 extern service BassAudio {
     fn play(samples: [i16]) -> i32 = "bass_audio_play"
@@ -38,6 +38,7 @@ extern service BassAudio {
     fn mic_select(i: i32) -> i32 = "bass_mic_select"
     fn clock_us() -> i64 = "bass_clock_us"
     fn today() -> i32 = "bass_today"
+    fn platform() -> i32 = "bass_platform"
     fn midi_devices() -> i32 = "bass_midi_devices"
     fn midi_device_name(i: i32, mut out: [u8]) -> i32 = "bass_midi_device_name"
     fn midi_open(i: i32) -> i32 = "bass_midi_open"
@@ -222,6 +223,8 @@ pub struct State {
     // generation; and the log of minutes per day (see practice.blood) with the day of slot 0.
     // The About panel is open (not saved).
     about: bool = false
+    // Running on macOS (help texts name its settings instead of Windows')
+    mac: bool = false
     prac_on: bool = false
     prac_sec: u64 = 0
     prac_len: u64 = 1
@@ -1393,7 +1396,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 let in_tune = cents >= -5 && cents <= 5
                 let sn = string_name(s.inst, near)
                 let hint = if s.mic_failed {
-                    tx(l, "The microphone could not be opened. In Windows, check Settings > Privacy & security > Microphone: desktop apps need permission.", "No se pudo abrir el micrófono. En Windows, revisá Configuración > Privacidad y seguridad > Micrófono: las apps de escritorio tienen que tener permiso.", "Impossible d'ouvrir le micro. Dans Windows, vérifiez Paramètres > Confidentialité et sécurité > Microphone : les applications de bureau doivent avoir l'autorisation.", "无法打开麦克风。请在 Windows 的 设置 > 隐私和安全性 > 麦克风 中允许桌面应用使用。")
+                    mic_help(l, s.mac, true)
                 } else if !s.mic_on {
                     tx(l, "Press «Listen», then play an open string. The tuner uses the computer's microphone or your audio interface's input.", "Tocá «Escuchar» y después una cuerda al aire. El afinador usa el micrófono de la computadora o la entrada de tu placa de audio.", "Appuyez sur « Écouter », puis jouez une corde à vide. L'accordeur utilise le micro de l'ordinateur ou l'entrée de votre carte son.", "按「聆听」，然后弹一根空弦。调音器使用电脑麦克风或声卡输入。")
                 } else if s.tuner_hz == 0 {
@@ -1722,7 +1725,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         let sixteenths = s.mode == MODE_GROOVE || s.mode == MODE_SLAP
                         let left = s.cal_left
                         let status = if s.mic_failed {
-                            tx(l, "The microphone could not be opened: check Windows Settings > Privacy & security > Microphone.", "No se pudo abrir el micrófono: revisá en Windows Configuración > Privacidad y seguridad > Micrófono.", "Impossible d'ouvrir le micro : vérifiez dans Windows Paramètres > Confidentialité et sécurité > Microphone.", "无法打开麦克风：请检查 Windows 设置 > 隐私和安全性 > 麦克风。")
+                            mic_help(l, s.mac, false)
                         } else if s.cal_left > 0 {
                             tx(l, "Calibrating: play a short note right on each click. ${left} to go.", "Calibrando: tocá una nota corta justo con cada clic. Faltan ${left}.", "Calibrage : jouez une note courte pile sur chaque clic. Encore ${left}.", "校准中：在每声咔嗒时准确弹一个短音。还剩 ${left} 个。")
                         } else if !s.playing && s.tstats.n == 0 {
@@ -1763,7 +1766,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
             if s.prefs_failed {
-                v.text("prefs", tx(l, "The preferences could not be saved in %APPDATA%\\BajoStudio.", "No se pudieron guardar las preferencias en %APPDATA%\\BajoStudio.", "Impossible d'enregistrer les préférences dans %APPDATA%\\BajoStudio.", "无法将偏好设置保存到 %APPDATA%\\BajoStudio。"), small)
+                v.text("prefs", prefs_help(l, s.mac), small)
             }
         }
         }
@@ -2916,6 +2919,7 @@ pub fn main() -> u8 {
             provide { BassAudio } {
                 // The practice log shows the last seven days counted from today.
                 roll_log(mut first)
+                first.mac = BassAudio.platform() == 1
                 ui.run("Bajo Studio", 960.0, 720.0, first, draw) { mut s, move msg, move cmds => on(mut s, move msg, move cmds) }
             }
         }
@@ -3002,4 +3006,23 @@ test "slap mode runs on the sixteenth grid" {
     assert tick_len(counting).ns == 250000000
     assert strip_label(MODE_SLAP, 3, Hit { at: 0, len: 1, deg: 4, tech: TECH_POP }) == "P 8"
     assert strip_label(MODE_SLAP, 3, Hit { at: 0, len: 1, deg: 0, tech: TECH_GHOST }) == "x"
+}
+
+/// Where to give the microphone permission, on this system. `long` adds why (the tuner's hint).
+priv fn mic_help(l: u64, mac: bool, long: bool) -> str {
+    if mac {
+        return tx(l, "The microphone could not be opened: check System Settings > Privacy & Security > Microphone.", "No se pudo abrir el micrófono: revisá en Ajustes del Sistema > Privacidad y seguridad > Micrófono.", "Impossible d'ouvrir le micro : vérifiez dans Réglages Système > Confidentialité et sécurité > Microphone.", "无法打开麦克风：请检查 系统设置 > 隐私与安全性 > 麦克风。")
+    }
+    if long {
+        return tx(l, "The microphone could not be opened. In Windows, check Settings > Privacy & security > Microphone: desktop apps need permission.", "No se pudo abrir el micrófono. En Windows, revisá Configuración > Privacidad y seguridad > Micrófono: las apps de escritorio tienen que tener permiso.", "Impossible d'ouvrir le micro. Dans Windows, vérifiez Paramètres > Confidentialité et sécurité > Microphone : les applications de bureau doivent avoir l'autorisation.", "无法打开麦克风。请在 Windows 的 设置 > 隐私和安全性 > 麦克风 中允许桌面应用使用。")
+    }
+    tx(l, "The microphone could not be opened: check Windows Settings > Privacy & security > Microphone.", "No se pudo abrir el micrófono: revisá en Windows Configuración > Privacidad y seguridad > Micrófono.", "Impossible d'ouvrir le micro : vérifiez dans Windows Paramètres > Confidentialité et sécurité > Microphone.", "无法打开麦克风：请检查 Windows 设置 > 隐私和安全性 > 麦克风。")
+}
+
+/// The settings folder named in the "could not save" message, on this system.
+priv fn prefs_help(l: u64, mac: bool) -> str {
+    if mac {
+        return tx(l, "The preferences could not be saved in ~/Library/Application Support/BajoStudio.", "No se pudieron guardar las preferencias en ~/Library/Application Support/BajoStudio.", "Impossible d'enregistrer les préférences dans ~/Library/Application Support/BajoStudio.", "无法将偏好设置保存到 ~/Library/Application Support/BajoStudio。")
+    }
+    tx(l, "The preferences could not be saved in %APPDATA%\\BajoStudio.", "No se pudieron guardar las preferencias en %APPDATA%\\BajoStudio.", "Impossible d'enregistrer les préférences dans %APPDATA%\\BajoStudio.", "无法将偏好设置保存到 %APPDATA%\\BajoStudio。")
 }

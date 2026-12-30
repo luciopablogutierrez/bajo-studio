@@ -1,6 +1,7 @@
 namespace studio
 
-/// What the app remembers between runs, saved as JSON in %APPDATA%\BajoStudio\prefs.json.
+/// What the app remembers between runs, saved as JSON in %APPDATA%\BajoStudio\prefs.json
+/// (Windows) or ~/Library/Application Support/BajoStudio/prefs.json (macOS).
 @derive(Copy, Eq, std.Json)
 pub struct Prefs {
     root: u64 = 7
@@ -101,10 +102,14 @@ pub fn sanitize(p: Prefs) -> Prefs {
     }
 }
 
-/// The settings folder, or None when %APPDATA% is not set.
+/// The settings folder: %APPDATA%\BajoStudio on Windows, ~/Library/Application Support/BajoStudio
+/// on macOS; None when neither variable is set.
 pub fn prefs_dir() -> Option<str> needs { std.sys.Env } {
-    let .Some(base) = std.sys.Env.var("APPDATA") else { return .None }
-    .Some(std.path.join(base, "BajoStudio"))
+    if std.sys.Env.var("APPDATA") is .Some(base) {
+        return .Some(std.path.join(base, "BajoStudio"))
+    }
+    let .Some(home) = std.sys.Env.var("HOME") else { return .None }
+    .Some(std.path.join(std.path.join(std.path.join(home, "Library"), "Application Support"), "BajoStudio"))
 }
 
 /// Reads saved preferences from `dir`; a missing or unreadable file gives the defaults.
