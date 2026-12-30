@@ -112,6 +112,8 @@ El sonido se sintetiza en Blood y el C solo mezcla y manda los buffers a la plac
 
 Todo aporte suma: nuevos grooves o ejercicios de slap, escalas que falten, mejoras de sonido o de interfaz, y reportes de errores.
 
+La [guía para colaborar](CONTRIBUTING.md) explica cómo preparar el entorno, cómo está organizado el código, cómo agregar escalas, grooves y ejercicios, y qué convenciones seguir. El resumen:
+
 1. Hacé un fork y creá una rama para tu cambio.
 2. Antes de mandarlo, corré:
    ```powershell
