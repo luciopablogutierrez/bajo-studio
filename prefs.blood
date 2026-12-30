@@ -39,6 +39,7 @@ pub struct Prefs {
     frets24: bool = false
     lefty: bool = false
     fretless: bool = false
+    folded: u64 = 0
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
@@ -80,6 +81,7 @@ pub fn sanitize(p: Prefs) -> Prefs {
         frets24: p.frets24
         lefty: p.lefty
         fretless: p.fretless
+        folded: p.folded % 4096
     }
 }
 

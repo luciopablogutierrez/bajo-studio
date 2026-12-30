@@ -45,7 +45,8 @@ Y además:
 - Cuenta previa, swing de corcheas o de semicorcheas, y tempo que sube solo cada dos vueltas.
 - Círculo de quintas: la tonalidad puede avanzar sola al terminar cada vuelta, una quinta (C, G, D...) o una cuarta (C, F, Bb...), en todos los modos que tocan.
 - Sonido sintetizado en tiempo real con tres timbres (cálido, brillante y con púa) y golpes de slap propios: pulgar, pop, nota muerta, hammer-on, pull-off y slide.
-- Guarda tus preferencias y las recupera al volver a abrir la app.
+- Cada tarjeta se pliega y se despliega tocando su título, como un acordeón, para dejar a la vista solo lo que estás usando.
+- Guarda tus preferencias, incluidas las tarjetas plegadas, y las recupera al volver a abrir la app.
 
 <table>
 <tr>

@@ -102,6 +102,7 @@ pub enum Msg {
     NeckFrets(u64)
     Hand(u64)
     ToggleFretless
+    FoldCard(u64)
 }
 
 @derive(Copy)
@@ -186,6 +187,8 @@ pub struct State {
     frets24: bool = false
     lefty: bool = false
     fretless: bool = false
+    // Folded cards, one bit per card (see card_head).
+    folded: u64 = 0
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -453,6 +456,35 @@ fn label(mut v: ui.View<Msg>, text: str, st: ui.StyleId) {
     v.col("l", ui.Box { w: .Fixed { pt: 84.0 } }) { mut v => v.text("t", text, st) }
 }
 
+/// Whether card `id` is folded: bit `id` of `folded`.
+fn card_folded(folded: u64, id: u64) -> bool {
+    bit_of(folded, id)
+}
+
+/// `folded` with card `id` opened if it was folded, folded if it was open.
+fn fold_toggle(folded: u64, id: u64) -> u64 {
+    let m: u64 = 1
+    for _ in 0..id {
+        m = m * 2
+    }
+    if bit_of(folded, id) { folded - m } else { folded + m }
+}
+
+/// A card's title, which folds and unfolds it (an accordion): a chevron shows which way it goes.
+fn card_head(mut v: ui.View<Msg>, id: u64, title: str, folded: u64, st: ui.StyleId) {
+    let mark = if card_folded(folded, id) { "▸" } else { "▾" }
+    v.button_styled("h", "${mark}  ${title}", st, Msg.FoldCard(id))
+}
+
+test "cards fold and unfold one at a time" {
+    let f = fold_toggle(0, 3)
+    assert card_folded(f, 3)
+    assert !card_folded(f, 2)
+    let g = fold_toggle(f, 0)
+    assert card_folded(g, 0) && card_folded(g, 3)
+    assert fold_toggle(g, 3) == 1
+}
+
 /// A colour swatch and its caption, for the legends.
 fn chip(mut v: ui.View<Msg>, key: str, swatch: ui.StyleId, text: str, st: ui.StyleId) {
     v.row(key, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
@@ -584,7 +616,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let page_style = v.style(ui.Style { pad: ui.Insets.xy(24.0, 16.0) })
     let rule = v.style(ui.Style { bg: .Some(line) })
     let card = v.style(ui.Style { bg: .Some(cream.with_alpha(0.035)), border_w: 1.0, border: .Some(cream.with_alpha(0.08)), radius: 8.0, pad: ui.Insets.xy(16.0, 12.0) })
-    let card_title = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), color: .Some(cream.with_alpha(0.6)) })
+    // The card title is a button that folds the card.
+    let head = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), color: .Some(cream.with_alpha(0.6)), bg: .Some(cream.with_alpha(0.0)), hover_bg: .Some(cream.with_alpha(0.07)), radius: 4.0, pad: ui.Insets.xy(4.0, 2.0), animate: true })
     let title = v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD), color: .Some(cream) })
     let logo_tile = v.style(ui.Style { radius: 8.0, clip_children: true, border_w: 1.0, border: .Some(amber.with_alpha(0.35)), gradient: .Some(ui.Gradient { from: ui.Color.srgb(70u8, 44u8, 28u8, 1.0), to: ui.Color.srgb(18u8, 14u8, 12u8, 1.0), vertical: true }) })
     let strong = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(cream) })
@@ -891,7 +924,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 
             if slap {
                 v.col("c_slap", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    v.text("h", "EJERCICIO DE SLAP", card_title)
+                    card_head(mut v, 0, "EJERCICIO DE SLAP", s.folded, head)
+                    if !card_folded(s.folded, 0) {
                     v.row("r_tech", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                         label(mut v, "Técnica", muted)
                         segs(mut v, "group", SLAP_GROUPS, group, look) { i => Msg.SlapGroup(i) }
@@ -914,13 +948,15 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         label(mut v, "", muted)
                         v.text("tip", slap_tip(s.slap_cat, s.slap_ex), body)
                     }
+                    }
                 }
             }
 
             if s.mode == MODE_SCALES {
                 v.col("c_mode0", ui.Box { gap: 8.0, style: ui.StyleId.none() }) { mut v =>
                     v.col("card", ui.Box { gap: 8.0, style: card }) { mut v =>
-                        v.text("h", "RECORRIDO", card_title)
+                        card_head(mut v, 1, "RECORRIDO", s.folded, head)
+                        if !card_folded(s.folded, 1) {
                         // Nine patterns do not fit one track: runs on the first, exercises below.
                         v.row("r_pattern", ui.Box { align: .Start, gap: 12.0 }) { mut v =>
                             v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Patrón", muted) }
@@ -991,12 +1027,14 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             segs(mut v, "backing", BACKING_NAMES, s.backing, look) { i => Msg.Backing(i) }
                             v.text("bt", if s.backing == 0 { "Para improvisar: suena el acorde de la escala en cada compás." } else { "Tocá la escala sobre el acorde y escuchá su color." }, small)
                         }
+                        }
                     }
                 }
             }
             if s.mode == MODE_GROOVE {
                 v.col("c_mode1", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    v.text("h", "GROOVE", card_title)
+                    card_head(mut v, 2, "GROOVE", s.folded, head)
+                    if !card_folded(s.folded, 2) {
                     v.row("r_groove", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                         label(mut v, "Estilo", muted)
                         segs(mut v, "groove", GROOVE_NAMES, s.groove, look) { i => Msg.Groove(i) }
@@ -1009,11 +1047,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         label(mut v, "Batería", muted)
                         segs(mut v, "drums", DRUM_CHOICES, s.drums, look) { i => Msg.Drums(i) }
                     }
+                    }
                 }
             }
             if walk {
                 v.col("c_walk", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    v.text("h", "WALKING BASS", card_title)
+                    card_head(mut v, 3, "WALKING BASS", s.folded, head)
+                    if !card_folded(s.folded, 3) {
                     v.row("r_form", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                         label(mut v, "Forma", muted)
                         segs(mut v, "form", WALK_PROGS, s.walk_prog, look) { i => Msg.WalkProg(i) }
@@ -1041,6 +1081,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         label(mut v, "", muted)
                         v.text("tip", WALK_TIPS[s.walk_style], body)
                     }
+                    }
                 }
             }
             if ear {
@@ -1056,7 +1097,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 }
                 let shown = std.num.min(s.ear_tries, 10)
                 v.col("c_mode3", ui.Box { gap: 10.0, style: card }) { mut v =>
-                    v.text("h", "ENTRENAMIENTO DE OÍDO", card_title)
+                    card_head(mut v, 4, "ENTRENAMIENTO DE OÍDO", s.folded, head)
+                    if !card_folded(s.folded, 4) {
                     v.text("ear_msg", ear_msg, body)
                     v.row("hist", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                         label(mut v, "Últimas", muted)
@@ -1073,6 +1115,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             v.spacer("g", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
                             v.text("pct", "${s.ear_ok * 100 / s.ear_tries} % de aciertos", strong)
                         }
+                    }
                     }
                 }
             }
@@ -1099,7 +1142,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     "Cuerda ${string_name(s.inst, near)}: está alta, bajala un poco."
                 }
                 v.col("c_tuner", ui.Box { gap: 10.0, style: card }) { mut v =>
-                    v.text("h", "AFINADOR", card_title)
+                    card_head(mut v, 5, "AFINADOR", s.folded, head)
+                    if !card_folded(s.folded, 5) {
                     v.row("reading", ui.Box { gap: 24.0, align: .Center }) { mut v =>
                         v.col("note", ui.Box { w: .Fixed { pt: 120.0 }, align: .Center }) { mut v =>
                             v.text("t", if s.tuner_hz > 0 { "${NOTE_NAMES[heard.midi % 12]}${heard.midi / 12 - 1}" } else { "–" }, big_note)
@@ -1144,11 +1188,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         }
                         v.text("ref", "La = 440 Hz", small)
                     }
+                    }
                 }
             }
             if !tuner {
                 v.col("c_midi", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    v.text("h", "MIDI", card_title)
+                    card_head(mut v, 6, "MIDI", s.folded, head)
+                    if !card_folded(s.folded, 6) {
                     v.row("r_dev", ui.Box { gap: 12.0, align: .Start }) { mut v =>
                         v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Entrada", muted) }
                         v.col("sc", ui.Box { gap: 6.0 }) { mut v =>
@@ -1174,6 +1220,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             "Para usar un controlador, un teclado o un bajo con salida MIDI."
                         }, small)
                     }
+                    }
                 }
             }
             if !ear && !tuner {
@@ -1181,16 +1228,19 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 let per_line: u64 = if rhythm && hits.len() > 4 { 16 } else { 24 }
                 let lines = tab_lines(s.inst, cols, per_line)
                 v.col("c_tab", ui.Box { gap: 2.0, style: card }) { mut v =>
-                    v.text("h", "TABLATURA", card_title)
+                    card_head(mut v, 7, "TABLATURA", s.folded, head)
+                    if !card_folded(s.folded, 7) {
                     for i in 0..lines.len() {
                         v.text("l${i}", lines[i].clone(), mono)
+                    }
                     }
                 }
             }
 
             // Every row: label on the left (84 pt), control after it.
             v.col("c_key", ui.Box { gap: 8.0, style: card }) { mut v =>
-                v.text("h", if tuner { "INSTRUMENTO" } else { "INSTRUMENTO Y TONALIDAD" }, card_title)
+                card_head(mut v, 8, if tuner { "INSTRUMENTO" } else { "INSTRUMENTO Y TONALIDAD" }, s.folded, head)
+                if !card_folded(s.folded, 8) {
                 v.row("r_inst", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                     label(mut v, "Bajo", muted)
                     segs(mut v, "inst", INSTRUMENT_NAMES, s.inst, look) { i => Msg.Instrument(i) }
@@ -1216,11 +1266,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     v.text("tip", "${SCALE_TIPS[s.scale]}  ·  ${scale_degrees(s.scale)}", small)
                 }
                 }
+                }
             }
             // How the neck is read, the same in every mode.
             if !tuner {
                 v.col("c_view", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    v.text("h", "VISTA", card_title)
+                    card_head(mut v, 9, "VISTA", s.folded, head)
+                    if !card_folded(s.folded, 9) {
                     v.row("r_view", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
                         v.text("l_view", "Mostrar", muted)
                         segs(mut v, "view", VIEW_NAMES, s.view, look) { i => Msg.View(i) }
@@ -1244,12 +1296,14 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             v.text("l_fretless", "Sin trastes y con su propio timbre.", small)
                         }
                     }
+                    }
                 }
             }
 
             if !ear && !tuner {
                 v.col("c_feel", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    v.text("h", "AJUSTES", card_title)
+                    card_head(mut v, 10, "AJUSTES", s.folded, head)
+                    if !card_folded(s.folded, 10) {
                     v.row("feel", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                         if rhythm {
                             v.text("l_swing", "Swing", muted)
@@ -1276,9 +1330,11 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             if s.fretless { v.text("l_tone2", "Fretless (lo marca VISTA)", small) } else { segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) } }
                         }
                     }
+                    }
                 }
                 v.col("c_time", ui.Box { gap: 8.0, style: card }) { mut v =>
-                    v.text("h", "TIEMPO", card_title)
+                    card_head(mut v, 11, "TIEMPO", s.folded, head)
+                    if !card_folded(s.folded, 11) {
                     v.row("r_click", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                         label(mut v, "Metrónomo", muted)
                         segs(mut v, "click_mode", CLICK_MODES, s.click_mode, look) { i => Msg.ClickMode(i) }
@@ -1352,6 +1408,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             label(mut v, "", muted)
                             v.text("t", "Usá auriculares o la entrada de una placa de audio: si el micrófono oye los parlantes, también mide el sonido de la app.", small)
                         }
+                    }
                     }
                 }
             }
@@ -1811,6 +1868,7 @@ fn prefs_of(s: State) -> Prefs {
         frets24: s.frets24
         lefty: s.lefty
         fretless: s.fretless
+        folded: s.folded
     }
 }
 
@@ -1852,6 +1910,7 @@ fn state_from(p: Prefs, seed: u64) -> State {
         frets24: p.frets24
         lefty: p.lefty
         fretless: p.fretless
+        folded: p.folded
         seed: seed
     }
 }
@@ -2163,6 +2222,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         }
         .Hand(i) => s.lefty = i == 1
         .ToggleFretless => s.fretless = !s.fretless
+        .FoldCard(id) => s.folded = fold_toggle(s.folded, id)
         .Slower => {
             if s.bpm > 40 {
                 s.bpm -= 10
