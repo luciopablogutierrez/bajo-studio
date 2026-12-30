@@ -31,6 +31,8 @@ pub struct Prefs {
     custom: u64 = 0x24111500
     mic_dev: u64 = 99
     lat_ms: i64 = 0
+    midi_dev: u64 = 0
+    midi_echo: bool = true
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
@@ -64,6 +66,8 @@ pub fn sanitize(p: Prefs) -> Prefs {
         custom: p.custom % 4294967296
         mic_dev: if p.mic_dev < 4 { p.mic_dev } else { 99 }
         lat_ms: std.num.clamp(p.lat_ms, -500, 500)
+        midi_dev: if p.midi_dev < 4 { p.midi_dev } else { 0 }
+        midi_echo: p.midi_echo
     }
 }
 

@@ -1,0 +1,38 @@
+namespace studio
+
+/// A note-on from audio_win.c: time in microseconds << 16 | velocity << 8 | note.
+pub fn midi_note(ev: i64) -> u64 {
+    (ev & 127).to_u64()
+}
+
+pub fn midi_velocity(ev: i64) -> u64 {
+    ((ev >> 8) & 127).to_u64()
+}
+
+pub fn midi_time_us(ev: i64) -> i64 {
+    ev >> 16
+}
+
+/// "E1", "C#3": a MIDI note with its octave (middle C is C4).
+pub fn note_with_octave(midi: u64) -> str {
+    let oct = midi.to_i64() / 12 - 1
+    "${NOTE_NAMES[midi % 12]}${oct}"
+}
+
+/// True when a MIDI note is outside the bass's range on this neck (it still counts for its
+/// pitch class in ear training, but is not marked on the neck).
+pub fn on_neck(inst: u64, midi: u64) -> bool {
+    midi >= open_midi(inst, 0) && midi <= open_midi(inst, string_count(inst) - 1) + FRETS
+}
+
+test "midi events" {
+    let ev: i64 = (123456789 << 16) | (100 << 8) | 40
+    assert midi_note(ev) == 40
+    assert midi_velocity(ev) == 100
+    assert midi_time_us(ev) == 123456789
+    assert note_with_octave(28) == "E1"
+    assert note_with_octave(60) == "C4"
+    assert note_with_octave(23) == "B0"
+    assert on_neck(0, 28) && !on_neck(0, 27) && on_neck(0, 58) && !on_neck(0, 59)
+    assert on_neck(1, 23)
+}

@@ -32,6 +32,11 @@ extern service BassAudio {
     fn mic_device_name(i: i32, mut out: [u8]) -> i32 = "bass_mic_device_name"
     fn mic_select(i: i32) -> i32 = "bass_mic_select"
     fn clock_us() -> i64 = "bass_clock_us"
+    fn midi_devices() -> i32 = "bass_midi_devices"
+    fn midi_device_name(i: i32, mut out: [u8]) -> i32 = "bass_midi_device_name"
+    fn midi_open(i: i32) -> i32 = "bass_midi_open"
+    fn midi_close() -> i32 = "bass_midi_close"
+    fn midi_read(mut out: [i64]) -> i32 = "bass_midi_read"
 }
 
 @derive(Copy, Eq)
@@ -82,6 +87,10 @@ pub enum Msg {
     TimeReset
     MicDevice(u64)
     TimePoll(u64)
+    MidiToggle
+    MidiDevice(u64)
+    MidiEcho
+    MidiPoll(u64)
 }
 
 @derive(Copy)
@@ -142,7 +151,18 @@ pub struct State {
     grid_us: i64 = 0
     mic_level: u64 = 0
     tim_gen: u64 = 0
-    // Ticks played since Play, after the count-in: bars and beats for the metronome.
+    // MIDI input: connected, refused, chosen device, device names (as for the microphone),
+    // the last note and its velocity (0: none yet), whether notes sound, poll generation.
+    midi_on: bool = false
+    midi_failed: bool = false
+    midi_dev: u64 = 0
+    midi_count: u64 = 0
+    midi_lens: u64 = 0
+    midi_buf: [u8; 256] = [0u8; 256]
+    midi_last: u64 = 0
+    midi_vel: u64 = 0
+    midi_echo: bool = true
+    midi_gen: u64 = 0    // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
     loops: u64 = 0
@@ -665,6 +685,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                             if here || f == 0 {
                                                 v.button_styled("n", NOTE_NAMES[pc].clone(), if here { pill_play } else { pill_out }, Msg.Pick(string, f))
                                             }
+                                        } else if s.midi_on && s.midi_last > 0 && open_midi(s.inst, string) + f == s.midi_last && !(has_current && current.string == string && current.fret == f) {
+                                            v.button_styled("n", NOTE_NAMES[pc].clone(), pill_play, Msg.Pick(string, f))
                                         } else if (in_scale(s.root, s.scale, pc) && !walk) || in_chord || in_shape {
                                             let playing_here = has_current && current.string == string && current.fret == f
                                             let is_target = ear && s.ear_result != 0 && s.ear_string == string && s.ear_fret == f
@@ -948,6 +970,36 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             v.button_styled("s${k}", "${NOTE_NAMES[m % 12]}${m / 12 - 1}", if on { btn_on } else { btn_quiet }, Msg.Pick(k, 0))
                         }
                         v.text("ref", "La = 440 Hz", small)
+                    }
+                }
+            }
+            if !tuner {
+                v.col("c_midi", ui.Box { gap: 8.0, style: card }) { mut v =>
+                    v.text("h", "MIDI", card_title)
+                    v.row("r_dev", ui.Box { gap: 12.0, align: .Start }) { mut v =>
+                        v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Entrada", muted) }
+                        v.col("sc", ui.Box { gap: 6.0 }) { mut v =>
+                            if s.midi_count > 0 {
+                                segs_wrap(mut v, "mdev", midi_labels(s), s.midi_dev, look, 64) { i => Msg.MidiDevice(i) }
+                            }
+                            v.row("btns", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                                v.button_styled("conn", if s.midi_on { "Desconectar" } else { "Conectar" }, if s.midi_on { btn_on } else { btn_quiet }, Msg.MidiToggle)
+                                v.button_styled("echo", "Que suenen las notas", if s.midi_echo { btn_on } else { btn_quiet }, Msg.MidiEcho)
+                                if s.midi_on && s.midi_last > 0 {
+                                    v.text("last", "Última nota: ${note_with_octave(s.midi_last)} · fuerza ${s.midi_vel}${if on_neck(s.inst, s.midi_last) { "" } else { " (fuera del mástil)" }}", strong)
+                                }
+                            }
+                        }
+                    }
+                    v.row("r_midi_tip", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                        label(mut v, "", muted)
+                        v.text("t", if s.midi_failed {
+                            if s.midi_count == 0 { "No se encontró ningún dispositivo MIDI. Conectalo y tocá «Conectar» de nuevo." } else { "No se pudo abrir el dispositivo MIDI: cerrá las otras apps que lo estén usando." }
+                        } else if s.midi_on {
+                            "Conectado: la nota que tocás se marca en el mástil. En Oído respondés tocando, y «Medir» usa el MIDI en lugar del micrófono."
+                        } else {
+                            "Para usar un controlador, un teclado o un bajo con salida MIDI."
+                        }, small)
                     }
                 }
             }
@@ -1372,6 +1424,83 @@ fn mark_beat(mut s: State) needs { BassAudio } {
         s.grid_us = grid_of(s)
     }
 }
+/// Scores an ear-training answer: the pitch class tapped on the neck or played on MIDI.
+fn ear_answer(mut s: State, pc: u64) {
+    if s.ear_string == NONE || s.ear_result != 0 {
+        return
+    }
+    s.ear_tries += 1
+    s.ear_hist = (s.ear_hist * 2) % 1024
+    s.ear_guess = pc
+    if pc == pitch_class(s.inst, s.ear_string, s.ear_fret) {
+        s.ear_ok += 1
+        s.ear_hist += 1
+        s.ear_result = 1
+    } else {
+        s.ear_result = 2
+    }
+}
+
+/// One attack (from the microphone or MIDI) for the timing analysis: a calibration hit, or a
+/// measured note.
+fn measure(mut s: State, onset_us: i64) {
+    if !s.playing || s.counting > 0 || s.anchor_us == 0 {
+        return
+    }
+    if s.cal_left > 0 {
+        // Calibration: against the beat, with no latency removed.
+        s.cal_sum += deviation_us(onset_us, s.anchor_us, beat(s.bpm).ns / 1000, 0)
+        s.cal_left -= 1
+        if s.cal_left == 0 {
+            s.lat_us = s.cal_sum / CAL_HITS.to_i64()
+            s.tstats = TimeStats {}
+        }
+    } else {
+        s.tstats = stats_add(s.tstats, deviation_us(onset_us, s.anchor_us, s.grid_us, s.lat_us) / 1000)
+    }
+}
+
+/// The timing analysis listens to MIDI when it is connected, else to the microphone.
+fn time_source_ready(mut s: State) -> bool needs { BassAudio } {
+    if s.midi_on { true } else { mic_need(mut s) }
+}
+
+/// How often MIDI notes are collected.
+const MIDI_POLL: std.time.Duration = std.time.Duration { ns: 25000000 }
+
+fn load_midi(mut s: State) needs { BassAudio } {
+    let n = std.num.min(BassAudio.midi_devices().to_u64(), 4)
+    s.midi_lens = 0
+    for i in 0..n {
+        let b: Vec<u8> = Vec.with_capacity(64)
+        for _ in 0..64u64 {
+            b.push(0)
+        }
+        let len = std.num.min(BassAudio.midi_device_name(i.to_i32(), mut b).to_u64(), 64)
+        for k in 0..len {
+            s.midi_buf[i * 64 + k] = b[k]
+        }
+        s.midi_lens = s.midi_lens | (len << (i * 7))
+    }
+    s.midi_count = n
+    if s.midi_dev >= n {
+        s.midi_dev = 0
+    }
+}
+
+fn midi_labels(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..s.midi_count {
+        let len = (s.midi_lens >> (i * 7)) & 127
+        let bytes: Vec<u8> = []
+        for k in 0..len {
+            bytes.push(s.midi_buf[i * 64 + k])
+        }
+        let name = try { std.text.from_utf8(bytes)? } catch { std.Malformed { .. } => "MIDI ${i + 1}" }
+        out.push(if name.len() == 0 { "MIDI ${i + 1}" } else { name })
+    }
+    out
+}
 fn mic_off(mut s: State) needs { BassAudio } {
     s.mic_on = false
     s.tuner_gen += 1
@@ -1436,6 +1565,8 @@ fn prefs_of(s: State) -> Prefs {
         custom: s.custom
         mic_dev: s.mic_dev
         lat_ms: s.lat_us / 1000
+        midi_dev: s.midi_dev
+        midi_echo: s.midi_echo
     }
 }
 
@@ -1469,6 +1600,8 @@ fn state_from(p: Prefs, seed: u64) -> State {
         custom: p.custom
         mic_dev: p.mic_dev
         lat_us: p.lat_ms * 1000
+        midi_dev: p.midi_dev
+        midi_echo: p.midi_echo
         seed: seed
     }
 }
@@ -1568,19 +1701,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 play_pcm(s, bass_note(midi, 2.0, s.tone, 0.8))
             } else if s.mode == MODE_EAR {
                 pluck(s, midi, 0.9)
-                if s.ear_string != NONE && s.ear_result == 0 {
-                    s.ear_tries += 1
-                    s.ear_hist = (s.ear_hist * 2) % 1024
-                    let want = pitch_class(s.inst, s.ear_string, s.ear_fret)
-                    s.ear_guess = pitch_class(s.inst, string, fret)
-                    if s.ear_guess == want {
-                        s.ear_ok += 1
-                        s.ear_hist += 1
-                        s.ear_result = 1
-                    } else {
-                        s.ear_result = 2
-                    }
-                }
+                ear_answer(mut s, pitch_class(s.inst, string, fret))
             } else {
                 s.root = pitch_class(s.inst, string, fret)
                 s.step = 0
@@ -1632,7 +1753,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 if s.mode != MODE_TUNER {
                     mic_off(mut s)
                 }
-            } else if mic_need(mut s) {
+            } else if time_source_ready(mut s) {
                 s.tim_on = true
                 s.tim_gen += 1
                 let drain = onset_buf()
@@ -1641,7 +1762,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
         }
         .Calibrate => {
-            if !s.tim_on && mic_need(mut s) {
+            if !s.tim_on && time_source_ready(mut s) {
                 s.tim_on = true
                 s.tim_gen += 1
                 cmds.after(TIME_POLL, Msg.TimePoll(s.tim_gen))
@@ -1667,22 +1788,62 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 s.mic_level = BassAudio.mic_level().to_u64()
                 let buf = onset_buf()
                 let n = BassAudio.mic_onsets(mut buf).to_u64()
-                if s.playing && s.counting == 0 && s.anchor_us > 0 {
+                if !s.midi_on {
                     for k in 0..n {
-                        if s.cal_left > 0 {
-                            // Calibration: against the beat, with no latency removed.
-                            s.cal_sum += deviation_us(buf[k], s.anchor_us, beat(s.bpm).ns / 1000, 0)
-                            s.cal_left -= 1
-                            if s.cal_left == 0 {
-                                s.lat_us = s.cal_sum / CAL_HITS.to_i64()
-                                s.tstats = TimeStats {}
-                            }
-                        } else {
-                            s.tstats = stats_add(s.tstats, deviation_us(buf[k], s.anchor_us, s.grid_us, s.lat_us) / 1000)
-                        }
+                        measure(mut s, buf[k])
                     }
                 }
                 cmds.after(TIME_POLL, Msg.TimePoll(g))
+            }
+        }
+        .MidiToggle => {
+            if s.midi_on {
+                s.midi_on = false
+                s.midi_gen += 1
+                let _ = BassAudio.midi_close()
+            } else {
+                load_midi(mut s)
+                if s.midi_count == 0 {
+                    s.midi_failed = true
+                } else if BassAudio.midi_open(s.midi_dev.to_i32()) == 0 {
+                    s.midi_on = true
+                    s.midi_failed = false
+                    s.midi_gen += 1
+                    cmds.after(MIDI_POLL, Msg.MidiPoll(s.midi_gen))
+                } else {
+                    s.midi_failed = true
+                }
+            }
+        }
+        .MidiDevice(i) => {
+            s.midi_dev = i
+            if s.midi_on {
+                if BassAudio.midi_open(i.to_i32()) != 0 {
+                    s.midi_on = false
+                    s.midi_failed = true
+                }
+            }
+        }
+        .MidiEcho => s.midi_echo = !s.midi_echo
+        .MidiPoll(g) => {
+            if s.midi_on && g == s.midi_gen {
+                let buf = onset_buf()
+                let n = BassAudio.midi_read(mut buf).to_u64()
+                for k in 0..n {
+                    let note = midi_note(buf[k])
+                    s.midi_last = note
+                    s.midi_vel = midi_velocity(buf[k])
+                    if s.midi_echo {
+                        pluck(s, note, 0.8)
+                    }
+                    if s.mode == MODE_EAR {
+                        ear_answer(mut s, note % 12)
+                    }
+                    if s.tim_on {
+                        measure(mut s, midi_time_us(buf[k]))
+                    }
+                }
+                cmds.after(MIDI_POLL, Msg.MidiPoll(g))
             }
         }
         .TunerPoll(g) => {

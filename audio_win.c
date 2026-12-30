@@ -433,6 +433,89 @@ int bass_mic_select(int32_t i) {
     return 0;
 }
 
+/* ---- MIDI input -------------------------------------------------------------------------
+ * Note-ons from one MIDI input device, stamped on the same microsecond clock as the
+ * microphone's attacks. Each event packs time << 16 | velocity << 8 | note. */
+#define MIDI_EVENTS 256
+
+static HMIDIIN midi_in = NULL;
+static CRITICAL_SECTION midi_lock;
+static int midi_lock_ready = 0;
+static int64_t midi_ev[MIDI_EVENTS];
+static size_t midi_w = 0, midi_r = 0;
+
+static void CALLBACK midi_cb(HMIDIIN h, UINT msg, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR p2) {
+    (void)h; (void)inst; (void)p2;
+    if (msg != MIM_DATA) return;
+    DWORD m = (DWORD)p1;
+    int status = m & 0xF0, note = (m >> 8) & 0x7F, vel = (m >> 16) & 0x7F;
+    if (status != 0x90 || vel == 0) return;
+    int64_t ev = (now_us() << 16) | ((int64_t)vel << 8) | note;
+    EnterCriticalSection(&midi_lock);
+    midi_ev[midi_w % MIDI_EVENTS] = ev;
+    midi_w++;
+    if (midi_w - midi_r > MIDI_EVENTS) midi_r = midi_w - MIDI_EVENTS;
+    LeaveCriticalSection(&midi_lock);
+}
+
+/* MIDI input devices: how many, and the name of one as UTF-8 (returns its length in bytes). */
+int bass_midi_devices(void) {
+    return (int)midiInGetNumDevs();
+}
+
+int bass_midi_device_name(int32_t i, uint8_t *out, size_t n) {
+    MIDIINCAPSW caps;
+    if (n == 0 || midiInGetDevCapsW((UINT)i, &caps, sizeof caps) != MMSYSERR_NOERROR) return 0;
+    char tmp[160];
+    int len = WideCharToMultiByte(CP_UTF8, 0, caps.szPname, -1, tmp, (int)sizeof tmp, NULL, NULL);
+    if (len <= 1) return 0;
+    size_t m = (size_t)(len - 1);
+    if (m > n) {
+        m = n;
+        while (m > 0 && ((unsigned char)tmp[m] & 0xC0) == 0x80) m--;
+    }
+    memcpy(out, tmp, m);
+    return (int)m;
+}
+
+/* Closes the open MIDI input, if any. */
+int bass_midi_close(void) {
+    if (midi_in == NULL) return 0;
+    midiInStop(midi_in);
+    midiInReset(midi_in);
+    midiInClose(midi_in);
+    midi_in = NULL;
+    return 0;
+}
+
+/* Opens MIDI input device i and starts listening. 0 on success, -1 if it cannot be opened. */
+int bass_midi_open(int32_t i) {
+    bass_midi_close();
+    if (!midi_lock_ready) {
+        InitializeCriticalSection(&midi_lock);
+        midi_lock_ready = 1;
+    }
+    if (midiInOpen(&midi_in, (UINT)i, (DWORD_PTR)midi_cb, 0, CALLBACK_FUNCTION) != MMSYSERR_NOERROR) {
+        midi_in = NULL;
+        return -1;
+    }
+    EnterCriticalSection(&midi_lock);
+    midi_r = midi_w;
+    LeaveCriticalSection(&midi_lock);
+    midiInStart(midi_in);
+    return 0;
+}
+
+/* Copies the note-ons received since the last call (oldest first); returns how many. */
+int bass_midi_read(int64_t *out, size_t n) {
+    if (!midi_lock_ready) return 0;
+    EnterCriticalSection(&midi_lock);
+    size_t k = 0;
+    while (midi_r < midi_w && k < n) out[k++] = midi_ev[midi_r++ % MIDI_EVENTS];
+    LeaveCriticalSection(&midi_lock);
+    return (int)k;
+}
+
 /* ---- Window icon ------------------------------------------------------------------------
  * pkg/ui opens the window with the stock icon. At startup a short-lived thread waits for this
  * process's "Bajo Studio" window and gives it the logo from the executable's resources
