@@ -229,6 +229,115 @@ int bass_audio_drum(int32_t kind, int32_t gain) {
     return 0;
 }
 
+/* ---- Microphone -------------------------------------------------------------------------
+ * waveIn at 44.1 kHz mono 16-bit into a ring of the last MIC_RING samples. A thread re-queues
+ * each 10 ms buffer as it fills; Blood copies the newest samples with bass_mic_read. */
+#define MIC_RING 16384
+#define MIC_CHUNKS 8
+
+static HWAVEIN mic_in = NULL;
+static HANDLE mic_event = NULL;
+static WAVEHDR mic_hdr[MIC_CHUNKS];
+static int16_t mic_chunk[MIC_CHUNKS][CHUNK];
+static int16_t mic_ring[MIC_RING];
+static size_t mic_total = 0;      /* samples captured since start */
+static volatile LONG mic_running = 0;
+static CRITICAL_SECTION mic_lock;
+static int mic_lock_ready = 0;
+
+static DWORD WINAPI mic_pump(LPVOID unused) {
+    (void)unused;
+    while (mic_running) {
+        WaitForSingleObject(mic_event, 50);
+        for (int k = 0; k < MIC_CHUNKS && mic_running; k++) {
+            if (mic_hdr[k].dwFlags & WHDR_DONE) {
+                size_t n = mic_hdr[k].dwBytesRecorded / sizeof(int16_t);
+                EnterCriticalSection(&mic_lock);
+                for (size_t i = 0; i < n; i++) {
+                    mic_ring[(mic_total + i) % MIC_RING] = mic_chunk[k][i];
+                }
+                mic_total += n;
+                LeaveCriticalSection(&mic_lock);
+                mic_hdr[k].dwFlags &= ~WHDR_DONE;
+                waveInAddBuffer(mic_in, &mic_hdr[k], sizeof mic_hdr[k]);
+            }
+        }
+    }
+    return 0;
+}
+
+/* Opens the default microphone and starts capturing. 0 on success, -1 without a device. */
+int bass_mic_start(void) {
+    if (mic_running) return 0;
+    if (!mic_lock_ready) {
+        InitializeCriticalSection(&mic_lock);
+        mic_lock_ready = 1;
+    }
+    if (mic_event == NULL) mic_event = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (mic_event == NULL) return -1;
+    WAVEFORMATEX fmt;
+    memset(&fmt, 0, sizeof fmt);
+    fmt.wFormatTag = WAVE_FORMAT_PCM;
+    fmt.nChannels = 1;
+    fmt.nSamplesPerSec = BASS_RATE;
+    fmt.wBitsPerSample = 16;
+    fmt.nBlockAlign = 2;
+    fmt.nAvgBytesPerSec = BASS_RATE * 2;
+    if (waveInOpen(&mic_in, WAVE_MAPPER, &fmt, (DWORD_PTR)mic_event, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+        mic_in = NULL;
+        return -1;
+    }
+    EnterCriticalSection(&mic_lock);
+    memset(mic_ring, 0, sizeof mic_ring);
+    mic_total = 0;
+    LeaveCriticalSection(&mic_lock);
+    for (int k = 0; k < MIC_CHUNKS; k++) {
+        memset(&mic_hdr[k], 0, sizeof mic_hdr[k]);
+        mic_hdr[k].lpData = (LPSTR)mic_chunk[k];
+        mic_hdr[k].dwBufferLength = CHUNK * sizeof(int16_t);
+        waveInPrepareHeader(mic_in, &mic_hdr[k], sizeof mic_hdr[k]);
+        waveInAddBuffer(mic_in, &mic_hdr[k], sizeof mic_hdr[k]);
+    }
+    mic_running = 1;
+    HANDLE th = CreateThread(NULL, 0, mic_pump, NULL, 0, NULL);
+    if (th == NULL) {
+        mic_running = 0;
+        waveInClose(mic_in);
+        mic_in = NULL;
+        return -1;
+    }
+    CloseHandle(th);
+    waveInStart(mic_in);
+    return 0;
+}
+
+/* Stops capturing and closes the device. */
+int bass_mic_stop(void) {
+    if (!mic_running) return 0;
+    mic_running = 0;
+    SetEvent(mic_event);
+    Sleep(60);                    /* let the pump thread leave its loop */
+    waveInReset(mic_in);
+    for (int k = 0; k < MIC_CHUNKS; k++) waveInUnprepareHeader(mic_in, &mic_hdr[k], sizeof mic_hdr[k]);
+    waveInClose(mic_in);
+    mic_in = NULL;
+    return 0;
+}
+
+/* Copies the newest n captured samples (oldest first) into out. Returns how many samples have
+ * been captured since start (capped to fit an int), or -1 when the microphone is off. */
+int bass_mic_read(int16_t *out, size_t n) {
+    if (!mic_running) return -1;
+    if (n > MIC_RING) n = MIC_RING;
+    EnterCriticalSection(&mic_lock);
+    size_t total = mic_total;
+    for (size_t i = 0; i < n; i++) {
+        out[i] = total + i >= n ? mic_ring[(total + i - n) % MIC_RING] : 0;
+    }
+    LeaveCriticalSection(&mic_lock);
+    return total > 0x7FFFFFFF ? 0x7FFFFFFF : (int)total;
+}
+
 /* ---- Window icon ------------------------------------------------------------------------
  * pkg/ui opens the window with the stock icon. At startup a short-lived thread waits for this
  * process's "Bajo Studio" window and gives it the logo from the executable's resources

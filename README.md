@@ -26,6 +26,7 @@ Bajo Studio muestra el mástil completo, hasta el traste 15, y marca qué tocar 
 | **Grooves** | Rock, soul, funk, blues y reggae en semicorcheas, sobre seis progresiones: un acorde, blues de 12 compases, I–IV–V, I–V–vi–IV, ii–V–I e i–bIII–iv–V. El mástil resalta la forma de la mano en cada acorde. |
 | **Walking** | Walking bass sobre formas de jazz: ii–V–I, ii–V–i menor, blues de jazz, rhythm changes, Autumn Leaves, I–vi–ii–V y una progresión propia de 4 compases que armás eligiendo grado y tipo de acorde. La línea puede ir en 2, en arpegio, por escala, cromática (con una nota de aproximación al acorde siguiente) o con notas guía (3.ª y 7.ª). La acompaña una batería de swing. |
 | **Slap** | 30 ejercicios en dos niveles: fundamentos (pulgar, octavas, ghost notes), técnicas (ligados, slides, doble pulgar, mano izquierda) y estilos (funk, disco). La grilla tiene un color por técnica. |
+| **Afinador** | Escucha el micrófono (o la entrada de tu placa de audio) y muestra la nota, la desviación en cents con una aguja de −50 a +50, la cuerda más cercana y si tenés que subirla o bajarla. Llega hasta el B grave de un 5 cuerdas. Tocando una cuerda en la lista escuchás su nota de referencia. |
 | **Oído** | Suena la tónica y después una nota de la escala dentro de la posición. La buscás en el mástil y la app lleva el registro de tus últimas 10 respuestas. |
 
 Y además:
@@ -60,11 +61,11 @@ Y además:
 </tr>
 <tr>
 <td><img src="assets/screenshots/walking.png" alt="Modo Walking con un ii–V–I cromático y su tablatura" width="400"></td>
-<td></td>
+<td><img src="assets/screenshots/afinador.png" alt="Afinador con la aguja en cents y las cuerdas del bajo" width="400"></td>
 </tr>
 <tr>
 <td align="center">Walking</td>
-<td></td>
+<td align="center">Afinador</td>
 </tr>
 </table>
 
@@ -80,6 +81,7 @@ bajo-studio.exe 6 groove    # bajo de 6 cuerdas, modo Grooves
 bajo-studio.exe blues       # Grooves con el blues de 12 compases
 bajo-studio.exe oido        # entrenamiento de oído
 bajo-studio.exe walking     # walking bass
+bajo-studio.exe afinador    # afinador por micrófono
 ```
 
 Las preferencias se guardan en `%APPDATA%\BajoStudio\prefs.json`.
@@ -115,12 +117,13 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 | `progression.blood` | Progresiones y la nota de cada grado sobre cada acorde. |
 | `slap.blood` | Los 30 ejercicios de slap, sus técnicas y sus consejos. |
 | `walk.blood` | Formas de jazz, progresión propia y el generador de líneas de walking. |
+| `pitch.blood` | Detección de altura (YIN) para el afinador. |
 | `tab.blood` | La tablatura en texto. |
 | `drums.blood` | Batería: sonidos sintetizados, patrones por estilo y la lógica del metrónomo de estudio. |
 | `synth.blood` | El sintetizador: notas de bajo, golpes de slap y el clic del metrónomo. |
 | `prefs.blood` | Lectura y guardado de preferencias. |
 | `main.blood` | Estado, interfaz y reproducción. |
-| `audio_win.c` | Mezclador de audio con waveOut (bajo, metrónomo y ocho voces de batería) y el ícono de la ventana. |
+| `audio_win.c` | Mezclador de audio con waveOut (bajo, metrónomo y ocho voces de batería), la captura del micrófono con waveIn y el ícono de la ventana. |
 | `tools/` | Compilación, empaquetado, el logo (`logo.ps1`) y el que incrusta el ícono en el `.exe` (`seticon.c`). |
 
 El sonido se sintetiza en Blood y el C solo mezcla y manda los buffers a la placa de sonido, en bloques de 10 ms.

@@ -1,0 +1,166 @@
+namespace studio
+
+/// Samples the tuner reads from the microphone each time: about 186 ms at 44.1 kHz.
+pub const TUNER_SAMPLES: u64 = 8192
+
+/// Decimation before the pitch search: bass fundamentals sit far below 5 kHz.
+priv const DECIMATE: u64 = 4
+
+/// Lowest and highest pitch the tuner looks for, in Hz (low B of a 5-string to a high C).
+priv const MIN_HZ: f32 = 28.0
+priv const MAX_HZ: f32 = 520.0
+
+/// Root mean square of the signal, from 0 (silence) to about 1 (full scale).
+pub fn rms(samples: [i16]) -> f32 {
+    if samples.len() == 0 {
+        return 0.0
+    }
+    let acc: f32 = 0.0
+    for x in samples {
+        let y = x.to_f32() / 32768.0
+        acc += y * y
+    }
+    std.f32.sqrt(acc / samples.len().to_f32())
+}
+
+/// The fundamental frequency of `samples` (at `rate` Hz) times 100, or 0 when there is no clear
+/// pitch or it is too quiet. YIN: cumulative-mean-normalized difference, first dip under a
+/// threshold, refined with a parabola.
+pub fn detect_hz100(samples: [i16], rate: u64) -> u64 {
+    if rms(samples) < 0.004 {
+        return 0
+    }
+    // Box-filter and keep every DECIMATE-th sample.
+    let n = samples.len() / DECIMATE
+    let x: Vec<f32> = Vec.with_capacity(n)
+    for i in 0..n {
+        let acc: f32 = 0.0
+        for k in 0..DECIMATE {
+            acc += samples[i * DECIMATE + k].to_f32()
+        }
+        x.push(acc / 32768.0)
+    }
+    let r = rate.to_f32() / DECIMATE.to_f32()
+    let w = n / 2
+    let tmin = std.num.max((r / MAX_HZ).to_u64(), 2)
+    let tmax = std.num.min((r / MIN_HZ).to_u64() + 1, w - 1)
+    if tmax <= tmin + 2 {
+        return 0
+    }
+    // d'(tau) for tau in 0..=tmax.
+    let d: Vec<f32> = Vec.with_capacity(tmax + 1)
+    d.push(1.0)
+    let running: f32 = 0.0
+    for tau in 1..=tmax {
+        let acc: f32 = 0.0
+        for j in 0..w {
+            let diff = x[j] - x[j + tau]
+            acc += diff * diff
+        }
+        running += acc
+        d.push(if running > 0.0 { acc * tau.to_f32() / running } else { 1.0 })
+    }
+    // First dip under the threshold, then down to its bottom.
+    let best: u64 = 0
+    let tau = tmin
+    while tau < tmax {
+        if d[tau] < 0.15 {
+            while tau + 1 < tmax && d[tau + 1] < d[tau] {
+                tau += 1
+            }
+            best = tau
+            break
+        }
+        tau += 1
+    }
+    if best == 0 {
+        // No dip under the threshold: take the global minimum if it is clear enough.
+        let lowest: f32 = 1.0
+        for t in tmin..tmax {
+            if d[t] < lowest {
+                lowest = d[t]
+                best = t
+            }
+        }
+        if lowest > 0.35 {
+            return 0
+        }
+    }
+    let a = d[best - 1]
+    let b = d[best]
+    let c = d[best + 1]
+    let den = a - 2.0 * b + c
+    let shift = if den != 0.0 { std.f32.clamp(0.5 * (a - c) / den, -0.5, 0.5) } else { 0.0 }
+    let hz = r / (best.to_f32() + shift)
+    (hz * 100.0 + 0.5).to_u64()
+}
+
+/// Distance from equal temperament (A4 = 440 Hz): the nearest MIDI note and the offset in cents,
+/// stored as cents + 50 so it stays unsigned (0 is 50 cents flat, 50 in tune, 100 is 50 sharp).
+@derive(Copy, Eq)
+pub struct Tuning {
+    midi: u64
+    cents50: u64
+}
+
+pub fn tuning_of(hz100: u64) -> Tuning {
+    let hz = hz100.to_f32() / 100.0
+    let m = 69.0 + 12.0 * std.f32.log2(hz / 440.0)
+    let near = std.f32.round(m)
+    let cents = (m - near) * 100.0
+    Tuning { midi: near.to_u64(), cents50: std.f32.clamp(cents + 50.0 + 0.5, 0.0, 100.0).to_u64() }
+}
+
+/// The open string of the instrument nearest to a note (the one you are probably tuning).
+pub fn nearest_string(inst: u64, midi: u64) -> u64 {
+    let best: u64 = 0
+    let best_d: u64 = 999
+    for s in 0..string_count(inst) {
+        let o = open_midi(inst, s)
+        let d = if o > midi { o - midi } else { midi - o }
+        if d < best_d {
+            best_d = d
+            best = s
+        }
+    }
+    best
+}
+
+priv fn close_to(hz100: u64, want: f32) -> bool {
+    let got = hz100.to_f32() / 100.0
+    got > want * 0.995 && got < want * 1.005
+}
+
+test "the tuner hears bass notes" {
+    // Low B, E, A, D and G strings, and a note high on the neck, from the app's own synth.
+    for midi in [23u64, 28, 33, 38, 43, 55] {
+        let pcm = bass_note(midi, 0.4, 0, 0.6)
+        let take = pcm.view_of()[2000..(2000 + TUNER_SAMPLES)]
+        let hz = detect_hz100(take, SAMPLE_RATE)
+        assert close_to(hz, midi_hz(midi))
+    }
+    // A brighter tone and a slapped note too.
+    let bright = bass_note(33, 0.4, 2, 0.6)
+    assert close_to(detect_hz100(bright.view_of()[2000..(2000 + TUNER_SAMPLES)], SAMPLE_RATE), midi_hz(33))
+}
+
+test "silence has no pitch" {
+    let quiet: Vec<i16> = []
+    for _ in 0..TUNER_SAMPLES {
+        quiet.push(0)
+    }
+    assert detect_hz100(quiet, SAMPLE_RATE) == 0
+}
+
+test "cents and the nearest string" {
+    let a = tuning_of(44000)
+    assert a.midi == 69 && a.cents50 == 50
+    // 10 cents sharp of E1 (41.20 Hz).
+    let e = tuning_of(4144)
+    assert e.midi == 28 && e.cents50 >= 59 && e.cents50 <= 61
+    let flat = tuning_of(4096)
+    assert flat.midi == 28 && flat.cents50 < 45
+    assert nearest_string(0, 29) == 0
+    assert nearest_string(0, 44) == 3
+    assert nearest_string(1, 24) == 0
+}

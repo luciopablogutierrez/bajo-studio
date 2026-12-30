@@ -9,9 +9,10 @@ const MODE_GROOVE: u64 = 1
 const MODE_SLAP: u64 = 2
 const MODE_EAR: u64 = 3
 const MODE_WALK: u64 = 4
+const MODE_TUNER: u64 = 5
 
 /// Tabs left to right (new modes take new indices, so saved preferences keep their meaning).
-const TAB_ORDER: [u64; 5] = [0, 1, 4, 2, 3]
+const TAB_ORDER: [u64; 6] = [0, 1, 4, 2, 3, 5]
 
 /// Speaker output, in audio_win.c (Windows waveOut). A `[i16]` passes pointer and length.
 /// The bass and the metronome are separate voices, mixed in C.
@@ -22,6 +23,9 @@ extern service BassAudio {
     fn drum_load(kind: i32, samples: [i16]) -> i32 = "bass_audio_drum_load"
     fn drum_ready() -> i32 = "bass_audio_drum_ready"
     fn drum(kind: i32, gain: i32) -> i32 = "bass_audio_drum"
+    fn mic_start() -> i32 = "bass_mic_start"
+    fn mic_stop() -> i32 = "bass_mic_stop"
+    fn mic_read(mut out: [i16]) -> i32 = "bass_mic_read"
 }
 
 @derive(Copy, Eq)
@@ -65,6 +69,8 @@ pub enum Msg {
     WalkStyle(u64)
     CustomDeg(u64, u64)
     CustomQual(u64, u64)
+    MicToggle
+    TunerPoll(u64)
 }
 
 @derive(Copy)
@@ -100,6 +106,14 @@ pub struct State {
     walk_prog: u64 = 0
     walk_style: u64 = 3
     custom: u64 = 0x24111500
+    // Tuner: listening, the device refused, last pitch heard (Hz x 100, 0 none), input level
+    // (RMS x 1000), polls since the last pitch, and a generation for the poll timer.
+    mic_on: bool = false
+    mic_failed: bool = false
+    tuner_hz: u64 = 0
+    tuner_level: u64 = 0
+    tuner_miss: u64 = 0
+    tuner_gen: u64 = 0
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -398,7 +412,7 @@ fn paint_dots(mut c: ui.canvas.Ctx) {
     c.arc(ui.canvas.Pt.new(12.5 * CELL_W + 7.0, 5.0), 3.0, 0.0, 6.2832, dot)
 }
 
-/// A point 	 along the logo's strings and o across them, around the tile's centre (24 degrees up).
+/// A point `t` along the logo's strings and `o` across them, around the tile's centre (24 degrees up).
 fn logo_pt(s: f32, t: f32, o: f32) -> ui.canvas.Pt {
     ui.canvas.Pt.new(s * 0.5 + 0.9135 * t + 0.4067 * o, s * 0.5 - 0.4067 * t + 0.9135 * o)
 }
@@ -477,6 +491,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let pill_in = v.style(ui.Style { bg: .Some(cream), hover_bg: .Some(ui.Color.srgb(255u8, 250u8, 238u8, 1.0)), color: .Some(ink), ..pill })
     let pill_out = v.style(ui.Style { bg: .Some(cream.with_alpha(0.16)), hover_bg: .Some(cream.with_alpha(0.3)), color: .Some(cream.with_alpha(0.6)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), shadow_alpha: 0.0, ..pill })
     let pill_play = v.style(ui.Style { bg: .Some(teal), color: .Some(ink), scale: 1.18, shadow_blur: 10.0, shadow_alpha: 0.6, ..pill })
+    // Tuner: the big note and the cents meter (21 cells of 5 cents).
+    let big_note = v.style(ui.Style { font: ui.Font.sized(44.0, ui.FACE_SEMIBOLD), color: .Some(cream) })
+    let cell = ui.Style { radius: 3.0, animate: true }
+    let meter_off = v.style(ui.Style { bg: .Some(cream.with_alpha(0.07)), ..cell })
+    let meter_mid = v.style(ui.Style { bg: .Some(cream.with_alpha(0.22)), ..cell })
+    let meter_ok = v.style(ui.Style { bg: .Some(teal), shadow_blur: 8.0, shadow_alpha: 0.5, ..cell })
+    let meter_bad = v.style(ui.Style { bg: .Some(rose), shadow_blur: 6.0, shadow_alpha: 0.4, ..cell })
     let fret_num = v.style(ui.Style { color: .Some(t.subtle), font: ui.Font.sized(11.0, ui.FACE_MONO) })
     let fret_mark = v.style(ui.Style { color: .Some(cream.with_alpha(0.85)), font: ui.Font.sized(11.0, ui.FACE_MONO) })
     // Legend swatches and the rhythm strip, coloured by technique.
@@ -512,6 +533,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let ear = s.mode == MODE_EAR
     let hits = hits_of(s)
     let walk = s.mode == MODE_WALK
+    let tuner = s.mode == MODE_TUNER
+    let heard = if s.tuner_hz > 0 { tuning_of(s.tuner_hz) } else { Tuning { midi: 0, cents50: 50 } }
     let line = if walk { walk_of(s) } else { [] }
     let bars = bars_of(s)
     let bar = if rhythm { (s.step / STEPS) % bars } else { 0 }
@@ -561,7 +584,9 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
             v.space()
-            v.text("key", "${NOTE_NAMES[s.root]} ${SCALE_NAMES[s.scale]} · ${INSTRUMENT_NAMES[s.inst]}", strong)
+            if !tuner {
+                v.text("key", "${NOTE_NAMES[s.root]} ${SCALE_NAMES[s.scale]}", strong)
+            }
             v.button_styled("snd", "Sonido", if s.sound { btn_on } else { btn_quiet }, Msg.ToggleSound)
         }
         v.col("top_rule", ui.Box { h: .Fixed { pt: 1.0 }, style: rule }) { mut _v => }
@@ -571,7 +596,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             v.col("neck", ui.Box { gap: 6.0 }) { mut v =>
                 // Neck header: what the colours mean, and the chord toggle, which acts on them.
                 v.row("legend", ui.Box { w: .Fixed { pt: BOARD_W }, align: .Center, gap: 18.0 }) { mut v =>
-                    if ear {
+                    if tuner {
+                        chip(mut v, "k0", sw_out, "Cuerdas al aire", small)
+                        chip(mut v, "k1", sw_play, "La nota que suena", small)
+                    } else if ear {
                         chip(mut v, "k0", sw_root, "Tónica", small)
                         chip(mut v, "k1", sw_in, "Por adivinar", small)
                         chip(mut v, "k2", sw_out, "Fuera de la posición", small)
@@ -588,7 +616,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         chip(mut v, "k3", sw_play, "Suena ahora", small)
                     }
                     v.space()
-                    if !ear && !walk {
+                    if !ear && !walk && !tuner {
                         v.button_styled("chord_sw", "Resaltar acorde", if s.chord { btn_on } else { btn_quiet }, Msg.ToggleChord)
                     }
                 }
@@ -604,7 +632,12 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                         let follow = rhythm && (s.chord || walk)
                                         let in_chord = follow && is_chord_tone(croot, cur.scale, pc)
                                         let in_shape = has_pos(shape, string, f)
-                                        if (in_scale(s.root, s.scale, pc) && !walk) || in_chord || in_shape {
+                                        if tuner {
+                                            let here = s.tuner_hz > 0 && open_midi(s.inst, string) + f == heard.midi
+                                            if here || f == 0 {
+                                                v.button_styled("n", NOTE_NAMES[pc].clone(), if here { pill_play } else { pill_out }, Msg.Pick(string, f))
+                                            }
+                                        } else if (in_scale(s.root, s.scale, pc) && !walk) || in_chord || in_shape {
                                             let playing_here = has_current && current.string == string && current.fret == f
                                             let is_target = ear && s.ear_result != 0 && s.ear_string == string && s.ear_fret == f
                                             let st = if playing_here || is_target {
@@ -821,7 +854,68 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
 
-            if !ear {
+            if tuner {
+                let cents: i64 = heard.cents50.to_i64() - 50
+                let near = nearest_string(s.inst, heard.midi)
+                let open = open_midi(s.inst, near)
+                let in_tune = cents >= -5 && cents <= 5
+                let hint = if s.mic_failed {
+                    "No se pudo abrir el micrófono. En Windows, revisá Configuración > Privacidad y seguridad > Micrófono: las apps de escritorio tienen que tener permiso."
+                } else if !s.mic_on {
+                    "Tocá «Escuchar» y después una cuerda al aire. El afinador usa el micrófono de la computadora o la entrada de tu placa de audio."
+                } else if s.tuner_hz == 0 {
+                    if s.tuner_level < 4 { "No llega sonido: acercá el bajo al micrófono o subí la entrada." } else { "Escuchando... dejá sonar una sola cuerda." }
+                } else if heard.midi != open {
+                    let d = if heard.midi > open { heard.midi - open } else { open - heard.midi }
+                    "Cuerda más cercana: ${string_name(s.inst, near)}. Estás ${d} semitono${if d == 1 { "" } else { "s" }} ${if heard.midi > open { "arriba" } else { "abajo" }}."
+                } else if in_tune {
+                    "Cuerda ${string_name(s.inst, near)} afinada."
+                } else if cents < 0 {
+                    "Cuerda ${string_name(s.inst, near)}: está baja, subila un poco."
+                } else {
+                    "Cuerda ${string_name(s.inst, near)}: está alta, bajala un poco."
+                }
+                v.col("c_tuner", ui.Box { gap: 10.0, style: card }) { mut v =>
+                    v.text("h", "AFINADOR", card_title)
+                    v.row("reading", ui.Box { gap: 24.0, align: .Center }) { mut v =>
+                        v.col("note", ui.Box { w: .Fixed { pt: 120.0 }, align: .Center }) { mut v =>
+                            v.text("t", if s.tuner_hz > 0 { "${NOTE_NAMES[heard.midi % 12]}${heard.midi / 12 - 1}" } else { "–" }, big_note)
+                        }
+                        v.col("meter_box", ui.Box { gap: 6.0 }) { mut v =>
+                            v.row("meter", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                                for k in 0..21u64 {
+                                    let lit = s.tuner_hz > 0 && (heard.cents50 + 2) / 5 == k
+                                    let st = if lit { if in_tune { meter_ok } else { meter_bad } } else if k == 10 { meter_mid } else { meter_off }
+                                    let h: f32 = if k == 10 { 40.0 } else if k % 2 == 0 { 30.0 } else { 22.0 }
+                                    v.col("m${k}", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: h }, style: st }) { mut _v => }
+                                }
+                            }
+                            v.row("scale", ui.Box { gap: 0.0 }) { mut v =>
+                                v.col("a", ui.Box { w: .Fixed { pt: 214.0 } }) { mut v => v.text("t", "−50", small) }
+                                v.col("b", ui.Box { w: .Fixed { pt: 30.0 }, align: .Center }) { mut v => v.text("t", "0", small) }
+                                v.col("c", ui.Box { w: .Fixed { pt: 214.0 }, align: .End }) { mut v => v.text("t", "+50", small) }
+                            }
+                        }
+                        v.col("figures", ui.Box { gap: 4.0 }) { mut v =>
+                            if s.tuner_hz > 0 {
+                                v.text("hz", "${s.tuner_hz / 100},${if s.tuner_hz % 100 < 10 { "0" } else { "" }}${s.tuner_hz % 100} Hz", strong)
+                                v.text("cents", if cents > 0 { "+${cents} cents" } else if cents < 0 { "−${-cents} cents" } else { "0 cents" }, body)
+                            }
+                        }
+                    }
+                    v.text("hint", hint, body)
+                    v.row("strings", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        label(mut v, "Cuerdas", muted)
+                        for k in 0..string_count(s.inst) {
+                            let m = open_midi(s.inst, k)
+                            let on = s.tuner_hz > 0 && near == k
+                            v.button_styled("s${k}", "${NOTE_NAMES[m % 12]}${m / 12 - 1}", if on { btn_on } else { btn_quiet }, Msg.Pick(k, 0))
+                        }
+                        v.text("ref", "La = 440 Hz", small)
+                    }
+                }
+            }
+            if !ear && !tuner {
                 let cols = tab_cols(s)
                 let per_line: u64 = if rhythm && hits.len() > 4 { 16 } else { 24 }
                 let lines = tab_lines(s.inst, cols, per_line)
@@ -835,12 +929,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 
             // Every row: label on the left (84 pt), control after it.
             v.col("c_key", ui.Box { gap: 8.0, style: card }) { mut v =>
-                v.text("h", "INSTRUMENTO Y TONALIDAD", card_title)
+                v.text("h", if tuner { "INSTRUMENTO" } else { "INSTRUMENTO Y TONALIDAD" }, card_title)
                 v.row("r_inst", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                     label(mut v, "Bajo", muted)
                     segs(mut v, "inst", INSTRUMENT_NAMES, s.inst, look) { i => Msg.Instrument(i) }
                     v.text("tuning", "Afinación ${tuning_name(s.inst)}", small)
                 }
+                if !tuner {
                 v.row("r_root", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                     label(mut v, "Tónica", muted)
                     segs(mut v, "roots", NOTE_NAMES, s.root, look) { i => Msg.Root(i) }
@@ -859,25 +954,28 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     label(mut v, "", muted)
                     v.text("tip", "${SCALE_TIPS[s.scale]}  ·  ${scale_degrees(s.scale)}", small)
                 }
+                }
             }
             // How the neck is read, the same in every mode.
-            v.col("c_view", ui.Box { gap: 8.0, style: card }) { mut v =>
-                v.text("h", "VISTA", card_title)
-                v.row("r_view", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                    v.text("l_view", "Mostrar", muted)
-                    segs(mut v, "view", VIEW_NAMES, s.view, look) { i => Msg.View(i) }
-                    v.spacer("g1", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
-                    v.text("l_start", "Cuerda", muted)
-                    segs(mut v, "start", start_labels, s.start, look) { i => Msg.Start(i) }
-                    if !rhythm {
-                        v.spacer("g2", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
-                        v.text("l_pos", "Posición", muted)
-                        segs(mut v, "pos", POSITION_NAMES, s.pos, look) { i => Msg.Position(i) }
+            if !tuner {
+                v.col("c_view", ui.Box { gap: 8.0, style: card }) { mut v =>
+                    v.text("h", "VISTA", card_title)
+                    v.row("r_view", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                        v.text("l_view", "Mostrar", muted)
+                        segs(mut v, "view", VIEW_NAMES, s.view, look) { i => Msg.View(i) }
+                        v.spacer("g1", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+                        v.text("l_start", "Cuerda", muted)
+                        segs(mut v, "start", start_labels, s.start, look) { i => Msg.Start(i) }
+                        if !rhythm {
+                            v.spacer("g2", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+                            v.text("l_pos", "Posición", muted)
+                            segs(mut v, "pos", POSITION_NAMES, s.pos, look) { i => Msg.Position(i) }
+                        }
                     }
                 }
             }
 
-            if !ear {
+            if !ear && !tuner {
                 v.col("c_feel", ui.Box { gap: 8.0, style: card }) { mut v =>
                     v.text("h", "AJUSTES", card_title)
                     v.row("feel", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -931,7 +1029,14 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         // Transport: always visible, same place in every mode.
         v.col("bottom_rule", ui.Box { h: .Fixed { pt: 1.0 }, style: rule }) { mut _v => }
         v.row("transport", ui.Box { align: .Center, gap: 10.0, style: bar_style }) { mut v =>
-            if ear {
+            if tuner {
+                v.col("play_box", ui.Box { w: .Fixed { pt: 180.0 } }) { mut v =>
+                    v.button_styled("mic", if s.mic_on { "Dejar de escuchar" } else { "Escuchar" }, btn_primary, Msg.MicToggle)
+                }
+                v.text("level", if s.mic_on { "Nivel de entrada: ${std.num.min(s.tuner_level / 3, 100)} %" } else { "El micrófono está apagado." }, muted)
+                v.space()
+                v.text("tip", "Tocá una cuerda en la lista para escuchar su nota.", small)
+            } else if ear {
                 v.button_styled("ear_new", "Nueva nota", btn_primary, Msg.EarNew)
                 v.button_styled("ear_again", "Repetir", btn_quiet, Msg.EarRepeat)
                 v.col("progress", ui.Box { w: .Fixed { pt: 220.0 } }) { mut v =>
@@ -1078,6 +1183,16 @@ fn ask(mut s: State, mut cmds: ui.Cmds<Msg>) needs { BassAudio } {
     cmds.after(std.time.Duration { ns: 750000000 }, Msg.EarTarget(s.beat_gen))
 }
 
+/// How often the tuner looks at the microphone.
+const TUNER_POLL: std.time.Duration = std.time.Duration { ns: 80000000 }
+
+fn mic_off(mut s: State) needs { BassAudio } {
+    s.mic_on = false
+    s.tuner_gen += 1
+    s.tuner_level = 0
+    let _ = BassAudio.mic_stop()
+}
+
 fn stop_playing(mut s: State) needs { BassAudio } {
     s.playing = false
     s.counting = 0
@@ -1198,6 +1313,9 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             if s.playing {
                 stop_playing(mut s)
             }
+            if s.mic_on && i != MODE_TUNER {
+                mic_off(mut s)
+            }
             s.mode = i
             s.step = 0
             reset_ear(mut s)
@@ -1236,7 +1354,9 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         .UseTempo => s.bpm = slap_bpm(s.slap_cat, s.slap_ex)
         .Pick(string, fret) => {
             let midi = open_midi(s.inst, string) + fret
-            if s.mode == MODE_EAR {
+            if s.mode == MODE_TUNER {
+                play_pcm(s, bass_note(midi, 2.0, s.tone, 0.8))
+            } else if s.mode == MODE_EAR {
                 pluck(s, midi, 0.9)
                 if s.ear_string != NONE && s.ear_result == 0 {
                     s.ear_tries += 1
@@ -1285,6 +1405,43 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
         }
         .Meter(i) => s.meter = i
+        .MicToggle => {
+            if s.mic_on {
+                mic_off(mut s)
+            } else if BassAudio.mic_start() == 0 {
+                s.mic_on = true
+                s.mic_failed = false
+                s.tuner_hz = 0
+                s.tuner_gen += 1
+                cmds.after(TUNER_POLL, Msg.TunerPoll(s.tuner_gen))
+            } else {
+                s.mic_failed = true
+            }
+        }
+        .TunerPoll(g) => {
+            if s.mic_on && g == s.tuner_gen {
+                let buf: Vec<i16> = Vec.with_capacity(TUNER_SAMPLES)
+                for _ in 0..TUNER_SAMPLES {
+                    buf.push(0)
+                }
+                let got = BassAudio.mic_read(mut buf)
+                if got >= TUNER_SAMPLES.to_i32() {
+                    s.tuner_level = (rms(buf) * 1000.0).to_u64()
+                    let hz = detect_hz100(buf, SAMPLE_RATE)
+                    if hz > 0 {
+                        s.tuner_hz = hz
+                        s.tuner_miss = 0
+                    } else {
+                        s.tuner_miss += 1
+                        // Keep the last reading on screen for about two seconds of silence.
+                        if s.tuner_miss > 25 {
+                            s.tuner_hz = 0
+                        }
+                    }
+                }
+                cmds.after(TUNER_POLL, Msg.TunerPoll(g))
+            }
+        }
         .WalkProg(i) => {
             s.walk_prog = i
             s.step = 0
@@ -1418,6 +1575,9 @@ priv fn mode_from_args(args: [str]) -> u64 {
         }
         if a == "oido" {
             return MODE_EAR
+        }
+        if a == "afinador" {
+            return MODE_TUNER
         }
         if a == "walking" || a == "jazz" {
             return MODE_WALK
