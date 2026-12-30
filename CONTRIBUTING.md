@@ -45,7 +45,7 @@ Si nunca usaste Blood, `blood guide` resume la sintaxis, `blood guide std` lista
    ```powershell
    .\bajo-studio.exe slap --headless-render captura.png --frames 3
    ```
-   El primer argumento es el modo (`escalas`, `groove`, `slap` u `oido`) y también podés pasar `4`, `5` o `6` para el bajo.
+   El primer argumento es el modo (`escalas`, `groove`, `walking`, `slap`, `oido` o `afinador`) y también podés pasar `4`, `5` o `6` para el bajo.
 5. Abrí un pull request contra `master`. Contá qué cambiaste, cómo lo probaste y, si toca la interfaz, sumá las capturas.
 
 Si no podés probar el sonido, decilo en el pull request. Así alguien más lo escucha antes de aceptarlo.
@@ -58,10 +58,16 @@ Si no podés probar el sonido, decilo en el pull request. Así alguien más lo e
 | `groove.blood` | Grooves, swing, subida de tempo y la estructura `Hit`, que es un golpe dentro del compás. |
 | `progression.blood` | Progresiones de acordes y la nota de cada grado sobre cada acorde. |
 | `slap.blood` | Ejercicios de slap, sus técnicas, consejos y tempos sugeridos. |
+| `walk.blood` | Formas de jazz, progresión propia y el generador de líneas de walking. |
+| `drums.blood` | Batería: sonidos, patrones por estilo y el metrónomo de estudio. |
+| `tab.blood` | La tablatura en texto. |
+| `pitch.blood` | Detección de altura (YIN) para el afinador. |
+| `timing.blood` | Análisis de tiempo: desvío respecto del pulso, estadísticas e historial. |
+| `midi.blood` | Lectura de las notas MIDI. |
 | `synth.blood` | El sintetizador: notas de bajo, golpes de slap y el clic del metrónomo. |
 | `prefs.blood` | Lectura y guardado de preferencias en `%APPDATA%\BajoStudio`. |
 | `main.blood` | El estado de la app, los mensajes, la interfaz (`draw`) y la reproducción (`on`). |
-| `audio_win.c` | El mezclador de audio con waveOut y el ícono de la ventana. Es el único código en C de la app. |
+| `audio_win.c` | El mezclador de audio con waveOut, la captura del micrófono con waveIn, la entrada MIDI con midiIn y el ícono de la ventana. Es el único código en C de la app. |
 | `tools/` | Compilación, empaquetado, el logo y el que incrusta el ícono. |
 
 La lógica musical vive en archivos sin interfaz ni audio, y tiene sus tests al lado (`test "..." { ... }`). Si agregás lógica, agregá también el test que la prueba.

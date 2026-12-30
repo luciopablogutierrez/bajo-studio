@@ -2,6 +2,8 @@ namespace studio
 
 const CELL_W: f32 = 56.0
 const BOARD_W: f32 = 896.0
+/// Height of the row above the neck: the "Resaltar acorde" button.
+const LEGEND_H: f32 = 34.0
 const MAX_BPM: u64 = 240
 
 const MODE_SCALES: u64 = 0
@@ -632,7 +634,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 }
             }
             v.space()
-            if !tuner {
+            // Walking follows its form, not the scale, so the summary names the form.
+            if walk {
+                v.text("key", "${NOTE_NAMES[s.root]} · ${WALK_PROGS[s.walk_prog]}", strong)
+            } else if !tuner {
                 v.text("key", "${NOTE_NAMES[s.root]} ${SCALE_NAMES[s.scale]}", strong)
             }
             v.button_styled("snd", "Sonido", if s.sound { btn_on } else { btn_quiet }, Msg.ToggleSound)
@@ -643,7 +648,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         v.col("root", ui.Box { gap: 14.0 }) { mut v =>
             v.col("neck", ui.Box { gap: 6.0 }) { mut v =>
                 // Neck header: what the colours mean, and the chord toggle, which acts on them.
-                v.row("legend", ui.Box { w: .Fixed { pt: BOARD_W }, align: .Center, gap: 18.0 }) { mut v =>
+                // Fixed height, so the neck stays put in the modes without the chord toggle.
+                v.row("legend", ui.Box { w: .Fixed { pt: BOARD_W }, h: .Fixed { pt: LEGEND_H }, align: .Center, gap: 18.0 }) { mut v =>
                     if tuner {
                         chip(mut v, "k0", sw_out, "Cuerdas al aire", small)
                         chip(mut v, "k1", sw_play, "La nota que suena", small)

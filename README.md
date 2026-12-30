@@ -4,7 +4,7 @@
 
 # Bajo Studio
 
-Una app de escritorio para practicar bajo: escalas, grooves, slap y oído sobre un mástil interactivo, con sonido, batería y metrónomo.
+Una app de escritorio para practicar bajo: escalas, grooves, walking, slap y oído sobre un mástil interactivo, con sonido, batería, metrónomo y afinador.
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![Hecha en Blood](https://img.shields.io/badge/hecha%20en-Blood-c2410c)
@@ -26,7 +26,7 @@ Bajo Studio muestra el mástil completo, hasta el traste 15, y marca qué tocar 
 | **Grooves** | Rock, soul, funk, blues y reggae en semicorcheas, sobre seis progresiones: un acorde, blues de 12 compases, I–IV–V, I–V–vi–IV, ii–V–I e i–bIII–iv–V. El mástil resalta la forma de la mano en cada acorde. |
 | **Walking** | Walking bass sobre formas de jazz: ii–V–I, ii–V–i menor, blues de jazz, rhythm changes, Autumn Leaves, I–vi–ii–V y una progresión propia de 4 compases que armás eligiendo grado y tipo de acorde. La línea puede ir en 2, en arpegio, por escala (bajando o subiendo para llegar a un paso del acorde siguiente), cromática, con notas guía (3.ª y 7.ª) o **mixta**: el 1 cae en el acorde y el 4 lo anticipa, con un tipo de aproximación distinto en cada compás (cromática, desde la quinta del acorde que viene, desde la escala, doble cromática o rodeo), y los acordes que se repiten se atacan por la 3.ª. La acompaña una batería de swing. |
 | **Slap** | 30 ejercicios en dos niveles: fundamentos (pulgar, octavas, ghost notes), técnicas (ligados, slides, doble pulgar, mano izquierda) y estilos (funk, disco). La grilla tiene un color por técnica. |
-| **Afinador** | Escucha el micrófono (o la entrada de tu placa de audio) y muestra la nota, la desviación en cents con una aguja de −50 a +50, la cuerda más cercana y si tenés que subirla o bajarla. Llega hasta el B grave de un 5 cuerdas. Tocando una cuerda en la lista escuchás su nota de referencia. |
+| **Afinador** | Escucha el micrófono (o la entrada de tu placa de audio) y muestra la nota, la desviación en cents en un medidor de −50 a +50, la cuerda más cercana y si tenés que subirla o bajarla. Llega hasta el B grave de un 5 cuerdas. Tocando una cuerda en la lista escuchás su nota de referencia. |
 | **Oído** | Suena la tónica y después una nota de la escala dentro de la posición. La buscás en el mástil y la app lleva el registro de tus últimas 10 respuestas. |
 
 Y además:
@@ -34,8 +34,8 @@ Y además:
 - Bajo de 4 cuerdas (E A D G), 5 (B E A D G) o 6 (B E A D G C).
 - Las 12 tónicas y las escalas que existen, de las básicas a las más raras. Hay pentatónicas y blues, los siete modos griegos, los modos de la menor melódica y de la menor armónica, escalas exóticas (húngaras, napolitanas, persa, enigmática), simétricas (tonos enteros, disminuidas, aumentada), bebop y escalas orientales (hirajoshi, in sen, pelog y otras).
 - Los grados se escriben como corresponde en cada escala (#4 en la lidia, #2 y #5 en la alterada, bb7 en la ultralocria) y el acorde de la escala sale con su nombre: maj7#5, m7b5, dim7, 7sus4...
-- Tablatura de todo el ejercicio debajo del mástil, en todos los modos menos Oído.
-- Batería sintetizada en Grooves, Walking y Slap: rock, funk, shuffle, bossa, reggae (one drop), disco y swing. En «Auto» sigue al estilo del groove y en Slap toca funk.
+- Tablatura de todo el ejercicio debajo del mástil, en todos los modos menos Oído y Afinador.
+- Batería sintetizada en Grooves, Walking y Slap: rock, funk, shuffle, bossa, reggae (one drop), disco y swing. En «Auto» sigue al estilo del groove, en Walking toca swing y en Slap, funk.
 - Metrónomo de estudio: clic en cada tiempo, solo en 2 y 4, solo en el 1, o con huecos (dos compases con clic y dos en silencio, que también callan la batería).
 - **Análisis de tiempo por micrófono** (tarjeta TIEMPO > Mi tiempo): cada nota que tocás se compara con el pulso y ves si venís adelantado o atrasado, el desvío en ms, el porcentaje de notas a tiempo (±25 ms) y las últimas 16 notas en colores. Primero calibrás tocando 8 notas con el clic, así la app descuenta la latencia de tu equipo. Podés elegir la entrada de audio (por ejemplo tu placa) y ver el nivel de entrada.
 - **Entrada MIDI** para un controlador, un teclado o un bajo con salida MIDI: la nota que tocás se marca en el mástil y puede sonar con el sintetizador. En Oído respondés tocando, y el análisis de tiempo usa el MIDI en lugar del micrófono.
@@ -130,7 +130,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 | `audio_win.c` | Mezclador de audio con waveOut (bajo, metrónomo y ocho voces de batería), la captura del micrófono con waveIn (con detección de ataques y reloj de alta precisión) y la entrada MIDI con midiIn y el ícono de la ventana. |
 | `tools/` | Compilación, empaquetado, el logo (`logo.ps1`) y el que incrusta el ícono en el `.exe` (`seticon.c`). |
 
-El sonido se sintetiza en Blood y el C solo mezcla y manda los buffers a la placa de sonido, en bloques de 10 ms.
+El sonido se sintetiza en Blood y el C lo mezcla y lo manda a la placa de sonido en bloques de 10 ms. El C también captura el micrófono y el MIDI; la detección de altura y el análisis de tiempo se hacen en Blood.
 
 ## Colaborar
 
