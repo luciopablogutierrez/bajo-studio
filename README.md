@@ -10,6 +10,7 @@ Una app de escritorio para practicar bajo: escalas, grooves, slap y oído sobre 
 ![Hecha en Blood](https://img.shields.io/badge/hecha%20en-Blood-c2410c)
 ![Escalas](https://img.shields.io/badge/escalas-58-f0a430)
 ![Bajo de 4, 5 y 6 cuerdas](https://img.shields.io/badge/bajo-4%20%C2%B7%205%20%C2%B7%206%20cuerdas-40d0c4)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3da639)](LICENSE)
 
 <img src="assets/screenshots/slap.png" alt="Modo Slap: el mástil con la caja del ejercicio y la grilla rítmica coloreada por técnica" width="820">
 
@@ -122,3 +123,7 @@ Todo aporte suma: nuevos grooves o ejercicios de slap, escalas que falten, mejor
 3. Abrí un pull request que cuente qué cambiaste y cómo lo probaste. Si toca la interfaz, sumá una captura (`bajo-studio.exe <modo> --headless-render captura.png --frames 3` la genera sin abrir la ventana).
 
 Si encontrás un error o tenés una idea, abrí un [issue](https://github.com/luciopablogutierrez/bajo-studio/issues).
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Lucio Gutierrez. Podés usar, modificar y redistribuir el código, siempre que mantengas el aviso de copyright.
