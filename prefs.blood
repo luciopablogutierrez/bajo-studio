@@ -42,6 +42,7 @@ pub struct Prefs {
     folded: u64 = 0
     lang: u64 = 0
     artic: u64 = 0
+    perm: u64 = 0
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
@@ -86,6 +87,7 @@ pub fn sanitize(p: Prefs) -> Prefs {
         folded: p.folded % 4096
         lang: if p.lang < LANG_NAMES.len() { p.lang } else { 0 }
         artic: if p.artic < ARTIC_NAMES_L[0].len() { p.artic } else { 0 }
+        perm: p.perm % PERM_COUNT
     }
 }
 

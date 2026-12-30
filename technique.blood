@@ -1,0 +1,121 @@
+namespace studio
+
+/// Left-hand technique patterns, after the scale patterns in PATTERN_NAMES_L. They are
+/// chromatic: one finger per fret in the hand position, whatever the scale.
+pub const PATTERN_PERM: u64 = 9
+pub const PATTERN_SPIDER: u64 = 10
+
+/// There are 24 orders of the four fingers.
+pub const PERM_COUNT: u64 = 24
+
+pub fn is_technique(pattern: u64) -> bool {
+    pattern == PATTERN_PERM || pattern == PATTERN_SPIDER
+}
+
+/// The fingers (1 to 4) of permutation `p`, in lexicographic order: 0 is 1-2-3-4, 23 is 4-3-2-1.
+pub fn perm_fingers(p: u64) -> Vec<u64> {
+    let used: u64 = 0
+    let out: Vec<u64> = []
+    let k = p % PERM_COUNT
+    let f: u64 = 6
+    for i in 0..4u64 {
+        let idx = k / f
+        k = k % f
+        // The idx-th finger not used yet.
+        let c: u64 = 0
+        for x in 1..=4u64 {
+            if ((used >> x) & 1) == 0 {
+                if c == idx {
+                    out.push(x)
+                    used = used | (1 << x)
+                    break
+                }
+                c += 1
+            }
+        }
+        if i < 3 {
+            f = f / (3 - i)
+        }
+    }
+    out
+}
+
+/// "1-3-2-4".
+pub fn perm_name(p: u64) -> str {
+    let out: str = ""
+    for x in perm_fingers(p) {
+        if !out.is_empty() {
+            out.push("-")
+        }
+        out.push("${x}")
+    }
+    out
+}
+
+priv fn at(inst: u64, string: u64, fret: u64) -> NotePos {
+    NotePos { string: string, fret: fret, midi: open_midi(inst, string) + fret }
+}
+
+/// Finger `k` plays fret lo + k, as `finger` numbers them.
+priv fn fret_for(lo: u64, k: u64, top: u64) -> u64 {
+    std.num.min(lo + k, top)
+}
+
+/// One permutation on every string from the start string up, then back down in reverse.
+pub fn finger_perm(inst: u64, start: u64, lo: u64, p: u64, top: u64) -> Vec<NotePos> {
+    let fingers = perm_fingers(p)
+    let n = string_count(inst)
+    let out: Vec<NotePos> = []
+    for string in start..n {
+        for k in fingers {
+            out.push(at(inst, string, fret_for(lo, k, top)))
+        }
+    }
+    let back = n - start
+    for j in 1..back {
+        let string = n - 1 - j
+        for i in 0..4u64 {
+            out.push(at(inst, string, fret_for(lo, fingers[3 - i], top)))
+        }
+    }
+    out
+}
+
+/// The spider: 1-3-2-4-3-1-4-2 across a pair of neighbouring strings (odd steps on the
+/// upper string), moving up one string at a time. No two fingers move together.
+pub fn spider(inst: u64, start: u64, lo: u64, top: u64) -> Vec<NotePos> {
+    let order: [u64; 8] = [1, 3, 2, 4, 3, 1, 4, 2]
+    let n = string_count(inst)
+    let out: Vec<NotePos> = []
+    for low in start..(n - 1) {
+        for i in 0..8u64 {
+            out.push(at(inst, low + i % 2, fret_for(lo, order[i], top)))
+        }
+    }
+    out
+}
+
+test "finger permutations" {
+    assert perm_name(0) == "1-2-3-4"
+    assert perm_name(23) == "4-3-2-1"
+    assert perm_name(1) == "1-2-4-3"
+    // All 24 are different.
+    for a in 0..PERM_COUNT {
+        for b in (a + 1)..PERM_COUNT {
+            assert perm_name(a) != perm_name(b)
+        }
+    }
+}
+
+test "technique patterns stay in the hand" {
+    // Four strings from E, fret 4 position: 4 strings up and 3 back, 4 notes each.
+    let up = finger_perm(0, 0, 4, 0, 15)
+    assert up.len() == 28
+    assert up[0].fret == 5 && up[3].fret == 8
+    assert up[4].string == 1
+    assert up[16].string == 2 && up[16].fret == 8
+    let sp = spider(0, 0, 0, 15)
+    assert sp.len() == 24
+    assert sp[0].string == 0 && sp[0].fret == 1
+    assert sp[1].string == 1 && sp[1].fret == 3
+}

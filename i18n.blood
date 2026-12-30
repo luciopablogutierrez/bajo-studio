@@ -383,11 +383,12 @@ pub const FAMILY_TIPS_L: [[str; 9]; 4] = [
     ]
 ]
 
-pub const PATTERN_NAMES_L: [[str; 9]; 4] = [
-    ["Ascending", "Descending", "Up and down", "One octave", "Arpeggio", "One string", "Two octaves", "Inversions", "1-5-8-10"],
-    ["Ascendente", "Descendente", "Sube y baja", "Una octava", "Arpegio", "Una cuerda", "Dos octavas", "Inversiones", "1-5-8-10"],
-    ["Ascendant", "Descendant", "Aller-retour", "Une octave", "Arpège", "Une corde", "Deux octaves", "Renversements", "1-5-8-10"],
-    ["上行", "下行", "上下行", "一个八度", "琶音", "单弦", "两个八度", "转位", "1-5-8-10"]
+/// The last two are technique exercises (see technique.blood).
+pub const PATTERN_NAMES_L: [[str; 11]; 4] = [
+    ["Ascending", "Descending", "Up and down", "One octave", "Arpeggio", "One string", "Two octaves", "Inversions", "1-5-8-10", "Finger orders", "Spider"],
+    ["Ascendente", "Descendente", "Sube y baja", "Una octava", "Arpegio", "Una cuerda", "Dos octavas", "Inversiones", "1-5-8-10", "Permutaciones", "Araña"],
+    ["Ascendant", "Descendant", "Aller-retour", "Une octave", "Arpège", "Une corde", "Deux octaves", "Renversements", "1-5-8-10", "Permutations", "Araignée"],
+    ["上行", "下行", "上下行", "一个八度", "琶音", "单弦", "两个八度", "转位", "1-5-8-10", "手指排列", "蜘蛛爬"]
 ]
 
 pub const VIEW_NAMES_L: [[str; 3]; 4] = [

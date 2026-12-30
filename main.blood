@@ -106,6 +106,7 @@ pub enum Msg {
     Lang(u64)
     Tuning(u64)
     Artic(u64)
+    Perm(u64)
 }
 
 @derive(Copy)
@@ -196,6 +197,8 @@ pub struct State {
     lang: u64 = 0
     // How long notes ring (ARTIC_NAMES_L).
     artic: u64 = 0
+    // Finger order for the permutation exercise (0..PERM_COUNT).
+    perm: u64 = 0
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -370,7 +373,13 @@ fn note_label(s: State, string: u64, fret: u64, lo: u64) -> str {
 }
 
 fn notes_of(s: State) -> Vec<NotePos> {
-    pattern_on(s.root, s.scale, s.inst, s.start, s.pos, s.pattern, neck_of(s).frets)
+    let top = neck_of(s).frets
+    if s.pattern == PATTERN_PERM || s.pattern == PATTERN_SPIDER {
+        // Technique: one finger per fret in the hand position the scale picks.
+        let lo = window_start(s.root, s.scale, s.inst, s.start, s.pos)
+        return if s.pattern == PATTERN_PERM { finger_perm(s.inst, s.start, lo, s.perm, top) } else { spider(s.inst, s.start, lo, top) }
+    }
+    pattern_on(s.root, s.scale, s.inst, s.start, s.pos, s.pattern, top)
 }
 
 /// How the neck is drawn: its last fret, the width of one fret's column, and whether it is
@@ -736,6 +745,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let bh = board_h(s.inst)
     let lo = window_start(s.root, s.scale, s.inst, s.start, s.pos)
     let notes = notes_of(s)
+    // A technique exercise shows only its own frets, chromatic.
+    let techn = s.mode == MODE_SCALES && is_technique(s.pattern)
     let rhythm = rhythmic(s)
     let slap = s.mode == MODE_SLAP
     let ear = s.mode == MODE_EAR
@@ -878,11 +889,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                             }
                                         } else if s.midi_on && s.midi_last > 0 && open_midi(s.inst, string) + f == s.midi_last && !(has_current && current.string == string && current.fret == f) {
                                             v.button_styled("n", NOTE_NAMES[pc].clone(), pill_play, Msg.Pick(string, f))
-                                        } else if (in_scale(s.root, s.scale, pc) && !walk) || in_chord || in_shape {
+                                        } else if (in_scale(s.root, s.scale, pc) && !walk && !techn) || in_chord || in_shape || (techn && has_pos(notes, string, f)) {
                                             let playing_here = has_current && current.string == string && current.fret == f
                                             let is_target = ear && s.ear_result != 0 && s.ear_string == string && s.ear_fret == f
                                             let st = if playing_here || is_target {
                                                 pill_play
+                                            } else if techn {
+                                                pill_in
                                             } else if follow {
                                                 if pc == croot { pill_root } else if in_chord { pill_in } else { pill_out }
                                             } else if rhythm {
@@ -1037,6 +1050,27 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                 segs_wrap(mut v, "pattern", PATTERN_NAMES_L[l], s.pattern, look, 52) { i => Msg.Pattern(i) }
                             }
                         }
+                        if is_technique(s.pattern) {
+                            v.row("r_tech", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                                label(mut v, tx(l, "Fingers", "Dedos", "Doigts", "手指"), muted)
+                                if s.pattern == PATTERN_PERM {
+                                    v.button_styled("perm_prev", "−", btn_square, Msg.Perm((s.perm + PERM_COUNT - 1) % PERM_COUNT))
+                                    v.col("perm_box", ui.Box { w: .Fixed { pt: 120.0 }, align: .Center }) { mut v =>
+                                        v.text("perm", perm_name(s.perm), strong)
+                                        v.text("perm_n", tx(l, "${s.perm + 1} of 24", "${s.perm + 1} de 24", "${s.perm + 1} sur 24", "第 ${s.perm + 1} / 24 种"), small)
+                                    }
+                                    v.button_styled("perm_next", "+", btn_square, Msg.Perm((s.perm + 1) % PERM_COUNT))
+                                } else {
+                                    v.text("spider", "1-3-2-4-3-1-4-2", strong)
+                                }
+                            }
+                            v.row("r_tech_tip", ui.Box { gap: 12.0 }) { mut v =>
+                                label(mut v, "", muted)
+                                v.text("tip", tx(l, "One finger per fret, chromatic. Right hand: alternate index and middle without repeating; moving to a lower-pitched string, rake (let the same finger fall onto the next one). Start at 80 BPM and add 5 when it comes out clean, up to 100 (Speed up +5).", "Un dedo por traste, cromático. Mano derecha: alterná índice y medio sin repetir; al pasar a una cuerda más grave, hacé rastrillo (el mismo dedo cae a la siguiente). Empezá a 80 BPM y sumá 5 cuando salga limpio, hasta 100 (Subir tempo +5).", "Un doigt par case, chromatique. Main droite : alternez index et majeur sans répéter ; en passant à une corde plus grave, ratissez (le même doigt tombe sur la suivante). Commencez à 80 BPM et ajoutez 5 quand c'est propre, jusqu'à 100 (Accélérer +5).", "一指一品，半音阶。右手：食指和中指交替，不要重复；换到更低音的弦时用耙弦（同一手指落到下一根弦）。从 80 BPM 开始，弹干净后加 5，直到 100（逐步加速 +5）。"), small)
+                            }
+                        }
+                        // A chromatic technique exercise has no scale to describe or chord to play over.
+                        if !techn {
                         // Each note over its degree; the characteristic one in amber.
                         v.row("info", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                             label(mut v, tx(l, "Notes", "Notas", "Notes", "音"), muted)
@@ -1102,6 +1136,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             label(mut v, tx(l, "Backing", "Fondo", "Fond", "伴奏"), muted)
                             segs(mut v, "backing", BACKING_NAMES_L[l], s.backing, look) { i => Msg.Backing(i) }
                             v.text("bt", if s.backing == 0 { tx(l, "To improvise: the scale's chord sounds every bar.", "Para improvisar: suena el acorde de la escala en cada compás.", "Pour improviser : l'accord de la gamme sonne à chaque mesure.", "用于即兴：每小节响起音阶的和弦。") } else { tx(l, "Play the scale over the chord and hear its colour.", "Tocá la escala sobre el acorde y escuchá su color.", "Jouez la gamme sur l'accord et écoutez sa couleur.", "在和弦上弹音阶，听它的色彩。") }, small)
+                        }
                         }
                         }
                     }
@@ -1675,7 +1710,7 @@ fn silence() -> Vec<i16> {
 
 /// The scale mode's backing on each beat: the scale's chord on the 1, and a simple kit.
 fn backing_beat(s: State) needs { BassAudio } {
-    if s.mode != MODE_SCALES || s.backing == 0 || !s.sound {
+    if s.mode != MODE_SCALES || s.backing == 0 || !s.sound || is_technique(s.pattern) {
         return
     }
     let n = meter_beats(s.meter)
@@ -1989,6 +2024,7 @@ fn prefs_of(s: State) -> Prefs {
         folded: s.folded
         lang: s.lang
         artic: s.artic
+        perm: s.perm
     }
 }
 
@@ -2033,6 +2069,7 @@ fn state_from(p: Prefs, seed: u64) -> State {
         folded: p.folded
         lang: p.lang
         artic: p.artic
+        perm: p.perm
         seed: seed
     }
 }
@@ -2178,6 +2215,10 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         }
         .Meter(i) => s.meter = i
         .Artic(i) => s.artic = i
+        .Perm(i) => {
+            s.perm = i % PERM_COUNT
+            s.step = 0
+        }
         .MicToggle => {
             if s.mic_on && !s.tim_on {
                 mic_off(mut s)
