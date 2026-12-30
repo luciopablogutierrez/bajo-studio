@@ -24,6 +24,7 @@ Bajo Studio muestra el mástil completo, hasta el traste 15, y marca qué tocar 
 |---|---|
 | **Escalas** | 58 escalas en 8 familias y 5 posiciones por escala. Las recorrés subiendo, bajando, de ida y vuelta, en una octava o en arpegio. Podés ver los nombres de las notas, los grados o los dedos sugeridos. |
 | **Grooves** | Rock, soul, funk, blues y reggae en semicorcheas, sobre seis progresiones: un acorde, blues de 12 compases, I–IV–V, I–V–vi–IV, ii–V–I e i–bIII–iv–V. El mástil resalta la forma de la mano en cada acorde. |
+| **Walking** | Walking bass sobre formas de jazz: ii–V–I, ii–V–i menor, blues de jazz, rhythm changes, Autumn Leaves, I–vi–ii–V y una progresión propia de 4 compases que armás eligiendo grado y tipo de acorde. La línea puede ir en 2, en arpegio, por escala, cromática (con una nota de aproximación al acorde siguiente) o con notas guía (3.ª y 7.ª). La acompaña una batería de swing. |
 | **Slap** | 30 ejercicios en dos niveles: fundamentos (pulgar, octavas, ghost notes), técnicas (ligados, slides, doble pulgar, mano izquierda) y estilos (funk, disco). La grilla tiene un color por técnica. |
 | **Oído** | Suena la tónica y después una nota de la escala dentro de la posición. La buscás en el mástil y la app lleva el registro de tus últimas 10 respuestas. |
 
@@ -32,7 +33,8 @@ Y además:
 - Bajo de 4 cuerdas (E A D G), 5 (B E A D G) o 6 (B E A D G C).
 - Las 12 tónicas y las escalas que existen, de las básicas a las más raras. Hay pentatónicas y blues, los siete modos griegos, los modos de la menor melódica y de la menor armónica, escalas exóticas (húngaras, napolitanas, persa, enigmática), simétricas (tonos enteros, disminuidas, aumentada), bebop y escalas orientales (hirajoshi, in sen, pelog y otras).
 - Los grados se escriben como corresponde en cada escala (#4 en la lidia, #2 y #5 en la alterada, bb7 en la ultralocria) y el acorde de la escala sale con su nombre: maj7#5, m7b5, dim7, 7sus4...
-- Batería sintetizada en Grooves y Slap: rock, funk, shuffle, bossa, reggae (one drop), disco y swing. En «Auto» sigue al estilo del groove y en Slap toca funk.
+- Tablatura de todo el ejercicio debajo del mástil, en todos los modos menos Oído.
+- Batería sintetizada en Grooves, Walking y Slap: rock, funk, shuffle, bossa, reggae (one drop), disco y swing. En «Auto» sigue al estilo del groove y en Slap toca funk.
 - Metrónomo de estudio: clic en cada tiempo, solo en 2 y 4, solo en el 1, o con huecos (dos compases con clic y dos en silencio, que también callan la batería).
 - Compases de 4/4, 3/4, 2/4, 5/4, 6/8 y 7/8 en Escalas, con acentos en el 1 y al comienzo de cada grupo (3+2, 3+3, 2+2+3).
 - Cuenta previa, swing de corcheas o de semicorcheas, y tempo que sube solo cada dos vueltas.
@@ -56,6 +58,14 @@ Y además:
 <td align="center">Oído</td>
 <td align="center">Slap</td>
 </tr>
+<tr>
+<td><img src="assets/screenshots/walking.png" alt="Modo Walking con un ii–V–I cromático y su tablatura" width="400"></td>
+<td></td>
+</tr>
+<tr>
+<td align="center">Walking</td>
+<td></td>
+</tr>
 </table>
 
 ## Cómo usarla
@@ -69,6 +79,7 @@ bajo-studio.exe 5 slap      # bajo de 5 cuerdas, modo Slap
 bajo-studio.exe 6 groove    # bajo de 6 cuerdas, modo Grooves
 bajo-studio.exe blues       # Grooves con el blues de 12 compases
 bajo-studio.exe oido        # entrenamiento de oído
+bajo-studio.exe walking     # walking bass
 ```
 
 Las preferencias se guardan en `%APPDATA%\BajoStudio\prefs.json`.
@@ -103,6 +114,8 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 | `groove.blood` | Grooves en semicorcheas, swing y subida de tempo. |
 | `progression.blood` | Progresiones y la nota de cada grado sobre cada acorde. |
 | `slap.blood` | Los 30 ejercicios de slap, sus técnicas y sus consejos. |
+| `walk.blood` | Formas de jazz, progresión propia y el generador de líneas de walking. |
+| `tab.blood` | La tablatura en texto. |
 | `drums.blood` | Batería: sonidos sintetizados, patrones por estilo y la lógica del metrónomo de estudio. |
 | `synth.blood` | El sintetizador: notas de bajo, golpes de slap y el clic del metrónomo. |
 | `prefs.blood` | Lectura y guardado de preferencias. |

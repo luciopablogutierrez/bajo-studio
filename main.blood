@@ -8,6 +8,10 @@ const MODE_SCALES: u64 = 0
 const MODE_GROOVE: u64 = 1
 const MODE_SLAP: u64 = 2
 const MODE_EAR: u64 = 3
+const MODE_WALK: u64 = 4
+
+/// Tabs left to right (new modes take new indices, so saved preferences keep their meaning).
+const TAB_ORDER: [u64; 5] = [0, 1, 4, 2, 3]
 
 /// Speaker output, in audio_win.c (Windows waveOut). A `[i16]` passes pointer and length.
 /// The bass and the metronome are separate voices, mixed in C.
@@ -57,6 +61,10 @@ pub enum Msg {
     Drums(u64)
     ClickMode(u64)
     Meter(u64)
+    WalkProg(u64)
+    WalkStyle(u64)
+    CustomDeg(u64, u64)
+    CustomQual(u64, u64)
 }
 
 @derive(Copy)
@@ -88,6 +96,10 @@ pub struct State {
     drums: u64 = 1
     click_mode: u64 = 0
     meter: u64 = 0
+    // Walking: form (WALK_PROGS), style (WALK_STYLES) and the custom progression, packed.
+    walk_prog: u64 = 0
+    walk_style: u64 = 3
+    custom: u64 = 0x24111500
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -114,16 +126,79 @@ pub fn beat(bpm: u64) -> std.time.Duration {
 
 /// Grooves and slap run on a sixteenth-note grid; scales step a beat per note.
 fn rhythmic(s: State) -> bool {
-    s.mode == MODE_GROOVE || s.mode == MODE_SLAP
+    s.mode == MODE_GROOVE || s.mode == MODE_SLAP || s.mode == MODE_WALK
+}
+
+/// Bars in the running form.
+fn bars_of(s: State) -> u64 {
+    if s.mode == MODE_WALK { walk_bars(s.walk_prog, s.custom) } else { prog_chords(s.prog, s.scale).len() }
+}
+
+/// The chord under sixteenth `step` of the form, and the one after it.
+fn chord_at(s: State, step: u64) -> Chord {
+    if s.mode == MODE_WALK {
+        return walk_chord_at(s.walk_prog, s.custom, step / 4)
+    }
+    let chords = prog_chords(s.prog, s.scale)
+    chords[(step / STEPS) % chords.len()]
+}
+
+fn chord_after(s: State, step: u64) -> Chord {
+    if s.mode == MODE_WALK {
+        return walk_next_chord(s.walk_prog, s.custom, step / 4)
+    }
+    let chords = prog_chords(s.prog, s.scale)
+    chords[(step / STEPS + 1) % chords.len()]
+}
+
+fn walk_of(s: State) -> Vec<WalkNote> {
+    walk_line(s.root, s.walk_prog, s.custom, s.inst, s.start, s.walk_style)
+}
+
+/// The whole loop as tablature columns: every hit of every bar, or every note of the scale pattern.
+fn tab_cols(s: State) -> Vec<TabCol> {
+    let out: Vec<TabCol> = []
+    if rhythmic(s) {
+        let hits = hits_of(s)
+        let line = if s.mode == MODE_WALK { walk_of(s) } else { [] }
+        for b in 0..bars_of(s) {
+            for i in 0..hits.len() {
+                let p = hit_pos(s, line, hits, b, i)
+                out.push(TabCol { string: p.string, fret: p.fret, mute: is_percussive(hits[i].tech), bar_start: i == 0 })
+            }
+        }
+    } else {
+        let notes = notes_of(s)
+        let per = meter_beats(s.meter)
+        for i in 0..notes.len() {
+            out.push(TabCol { string: notes[i].string, fret: notes[i].fret, mute: false, bar_start: i % per == 0 })
+        }
+    }
+    out
+}
+
+/// Where hit `i` of bar `bar` lands on the neck.
+fn hit_pos(s: State, line: [WalkNote], hits: [Hit], bar: u64, i: u64) -> NotePos {
+    if s.mode == MODE_WALK {
+        return line[(bar * hits.len() + i) % line.len()].pos
+    }
+    let chords = prog_chords(s.prog, s.scale)
+    chord_note(s.root, chords[bar % chords.len()], s.inst, s.start, hits[i].deg)
 }
 
 fn hits_of(s: State) -> Vec<Hit> {
-    if s.mode == MODE_SLAP { slap_hits(s.slap_cat, s.slap_ex) } else { groove_hits(s.groove) }
+    if s.mode == MODE_SLAP { slap_hits(s.slap_cat, s.slap_ex) } else if s.mode == MODE_WALK { walk_hits(s.walk_style) } else { groove_hits(s.groove) }
 }
 
 /// The drum style playing now, or NONE.
 fn style_of(s: State) -> u64 {
-    if rhythmic(s) { drum_style(s.drums, s.mode == MODE_SLAP, s.groove) } else { NONE }
+    if !rhythmic(s) {
+        NONE
+    } else if s.mode == MODE_WALK && s.drums == 1 {
+        6
+    } else {
+        drum_style(s.drums, s.mode == MODE_SLAP, s.groove)
+    }
 }
 
 /// Swing in effect: shuffle and swing drums swing the eighths when the user left it straight.
@@ -265,7 +340,7 @@ fn chip(mut v: ui.View<Msg>, key: str, swatch: ui.StyleId, text: str, st: ui.Sty
     }
 }
 
-/// Bit  of x.
+/// Bit `b` of x.
 fn bit_of(x: u64, b: u64) -> bool {
     let y = x
     for _ in 0..b {
@@ -436,12 +511,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let slap = s.mode == MODE_SLAP
     let ear = s.mode == MODE_EAR
     let hits = hits_of(s)
-    let chords = prog_chords(s.prog, s.scale)
-    let bars = chords.len()
+    let walk = s.mode == MODE_WALK
+    let line = if walk { walk_of(s) } else { [] }
+    let bars = bars_of(s)
     let bar = if rhythm { (s.step / STEPS) % bars } else { 0 }
     let local = if rhythm { s.step % STEPS } else { 0 }
-    let cur = chords[bar]
-    let next = chords[(bar + 1) % bars]
+    let cur = chord_at(s, s.step)
+    let next = chord_after(s, s.step)
     let croot = chord_root(s.root, cur)
     let running = s.playing && s.counting == 0
     let sounding = if rhythm && running { sounding_at(hits, local) } else { NONE }
@@ -449,16 +525,16 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let current = if !has_current {
         NotePos { string: 99, fret: 99, midi: 0 }
     } else if rhythm {
-        chord_note(s.root, cur, s.inst, s.start, hits[sounding].deg)
+        hit_pos(s, line, hits, bar, sounding)
     } else {
         notes[s.step]
     }
     // In grooves and slap, the notes the exercise plays over the current chord: its hand shape.
     let shape: Vec<NotePos> = []
     if rhythm {
-        for h in hits {
-            if !is_percussive(h.tech) {
-                shape.push(chord_note(s.root, cur, s.inst, s.start, h.deg))
+        for i in 0..hits.len() {
+            if !is_percussive(hits[i].tech) {
+                shape.push(hit_pos(s, line, hits, bar, i))
             }
         }
     }
@@ -478,7 +554,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             }
             v.text("title", "Bajo Studio", title)
             v.spacer("t_gap", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
-            for i in 0..MODE_NAMES.len() {
+            for i in TAB_ORDER {
                 v.col("tab${i}", ui.Box { w: .Hug, align: .Center, gap: 2.0 }) { mut v =>
                     v.button_styled("b", MODE_NAMES[i].clone(), if s.mode == i { tab_on } else { tab_off }, Msg.Mode(i))
                     v.col("mark", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 3.0 }, style: if s.mode == i { tab_mark } else { ui.StyleId.none() } }) { mut _v => }
@@ -502,8 +578,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         chip(mut v, "k3", sw_play, "Respuesta", small)
                     } else if rhythm {
                         chip(mut v, "k0", sw_root, "Tónica del acorde", small)
-                        chip(mut v, "k1", sw_in, if s.chord { "Notas del acorde" } else { "Notas del ejercicio" }, small)
-                        chip(mut v, "k2", sw_out, "Resto de la escala", small)
+                        chip(mut v, "k1", sw_in, if s.chord || walk { "Notas del acorde" } else { "Notas del ejercicio" }, small)
+                        chip(mut v, "k2", sw_out, if walk { "Aproximación" } else { "Resto de la escala" }, small)
                         chip(mut v, "k3", sw_play, "Suena ahora", small)
                     } else {
                         chip(mut v, "k0", sw_root, "Tónica", small)
@@ -512,7 +588,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         chip(mut v, "k3", sw_play, "Suena ahora", small)
                     }
                     v.space()
-                    if !ear {
+                    if !ear && !walk {
                         v.button_styled("chord_sw", "Resaltar acorde", if s.chord { btn_on } else { btn_quiet }, Msg.ToggleChord)
                     }
                 }
@@ -525,10 +601,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                 for f in 0..=FRETS {
                                     v.col("f${f}", ui.Box { w: .Fixed { pt: CELL_W }, h: .Fixed { pt: ch }, align: .Center, justify: .Center }) { mut v =>
                                         let pc = pitch_class(s.inst, string, f)
-                                        let follow = rhythm && s.chord
+                                        let follow = rhythm && (s.chord || walk)
                                         let in_chord = follow && is_chord_tone(croot, cur.scale, pc)
                                         let in_shape = has_pos(shape, string, f)
-                                        if in_scale(s.root, s.scale, pc) || in_chord || in_shape {
+                                        if (in_scale(s.root, s.scale, pc) && !walk) || in_chord || in_shape {
                                             let playing_here = has_current && current.string == string && current.fret == f
                                             let is_target = ear && s.ear_result != 0 && s.ear_string == string && s.ear_fret == f
                                             let st = if playing_here || is_target {
@@ -577,7 +653,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             }
                             let starts = starting_at(hits, k)
                             let held = sounding_at(hits, k)
-                            let label_text = if starts != NONE { strip_label(s.mode, cur.scale, hits[starts]) } else if held != NONE { "–" } else { "·" }
+                            let label_text = if starts != NONE && walk { walk_label(line[(bar * hits.len() + starts) % line.len()]) } else if starts != NONE { strip_label(s.mode, cur.scale, hits[starts]) } else if held != NONE { "–" } else { "·" }
                             let now = running && k == local
                             let tech = if starts != NONE { hits[starts].tech } else { TECH_FINGER }
                             let cell = if now {
@@ -609,7 +685,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             chip(mut v, "x", sw_mute, "x nota muerta · M mano izquierda", small)
                         }
                     } else {
-                        v.text("strip_legend", "Los números son grados del acorde: 1 tónica, 3 tercera, 5 quinta, 7 séptima, 8 octava.", small)
+                        v.text("strip_legend", if walk { "Grados del acorde (1 tónica, b3 o 3 tercera, 5 quinta, b7 o 7 séptima); cr es una nota cromática que lleva al acorde siguiente." } else { "Los números son grados del acorde: 1 tónica, 3 tercera, 5 quinta, 7 séptima, 8 octava." }, small)
                     }
                 }
             }
@@ -679,6 +755,38 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     }
                 }
             }
+            if walk {
+                v.col("c_walk", ui.Box { gap: 8.0, style: card }) { mut v =>
+                    v.text("h", "WALKING BASS", card_title)
+                    v.row("r_form", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                        label(mut v, "Forma", muted)
+                        segs(mut v, "form", WALK_PROGS, s.walk_prog, look) { i => Msg.WalkProg(i) }
+                    }
+                    if s.walk_prog == WALK_CUSTOM {
+                        for b in 0..CUSTOM_BARS {
+                            let c = walk_chord_at(WALK_CUSTOM, s.custom, b * 4)
+                            v.row("r_bar${b}", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                                label(mut v, "Compás ${b + 1}", muted)
+                                segs(mut v, "deg${b}", CUSTOM_DEGREES, custom_degree(s.custom, b), look) { i => Msg.CustomDeg(b, i) }
+                                segs(mut v, "qual${b}", CUSTOM_QUALITIES, custom_quality(s.custom, b), look) { i => Msg.CustomQual(b, i) }
+                                v.text("name", bar_chord_name(s.root, c), strong)
+                            }
+                        }
+                    }
+                    v.row("r_line", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                        label(mut v, "Línea", muted)
+                        segs(mut v, "line", WALK_STYLES, s.walk_style, look) { i => Msg.WalkStyle(i) }
+                    }
+                    v.row("r_drums", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                        label(mut v, "Batería", muted)
+                        segs(mut v, "drums", DRUM_CHOICES, s.drums, look) { i => Msg.Drums(i) }
+                    }
+                    v.row("r_tip", ui.Box { gap: 12.0 }) { mut v =>
+                        label(mut v, "", muted)
+                        v.text("tip", WALK_TIPS[s.walk_style], body)
+                    }
+                }
+            }
             if ear {
                 let interval_name = degree_name(s.scale, interval(s.root, target_pc))
                 let ear_msg = if s.ear_string == NONE {
@@ -709,6 +817,18 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             v.spacer("g", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
                             v.text("pct", "${s.ear_ok * 100 / s.ear_tries} % de aciertos", strong)
                         }
+                    }
+                }
+            }
+
+            if !ear {
+                let cols = tab_cols(s)
+                let per_line: u64 = if rhythm && hits.len() > 4 { 16 } else { 24 }
+                let lines = tab_lines(s.inst, cols, per_line)
+                v.col("c_tab", ui.Box { gap: 2.0, style: card }) { mut v =>
+                    v.text("h", "TABLATURA", card_title)
+                    for i in 0..lines.len() {
+                        v.text("l${i}", lines[i].clone(), mono)
                     }
                 }
             }
@@ -775,7 +895,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) }
                         }
                     }
-                    if s.mode == MODE_GROOVE {
+                    if s.mode == MODE_GROOVE || s.mode == MODE_WALK {
                         v.row("feel2", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                             v.text("l_tone", "Timbre", muted)
                             segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) }
@@ -918,8 +1038,7 @@ fn pluck(s: State, midi: u64, len: f32) needs { BassAudio } {
 fn sound_step(s: State) needs { BassAudio } {
     if rhythmic(s) {
         let hits = hits_of(s)
-        let chords = prog_chords(s.prog, s.scale)
-        let bar = (s.step / STEPS) % chords.len()
+        let bar = (s.step / STEPS) % bars_of(s)
         let local = s.step % STEPS
         if local % 4 == 0 {
             metronome(s, click_kind(s.click_mode, 0, s.ticks / 4))
@@ -933,7 +1052,8 @@ fn sound_step(s: State) needs { BassAudio } {
         let i = starting_at(hits, local)
         if i != NONE {
             let h = hits[i]
-            let n = chord_note(s.root, chords[bar], s.inst, s.start, h.deg)
+            let line = if s.mode == MODE_WALK { walk_of(s) } else { [] }
+            let n = hit_pos(s, line, hits, bar, i)
             let len = std.f32.min(beat_seconds(s.bpm) * 0.25 * h.len.to_f32() * 0.92, 1.5)
             if s.mode == MODE_SLAP {
                 play_pcm(s, slap_note(n.midi, len, h.tech, 0.8))
@@ -990,6 +1110,9 @@ fn prefs_of(s: State) -> Prefs {
         drums: s.drums
         click_mode: s.click_mode
         meter: s.meter
+        walk_prog: s.walk_prog
+        walk_style: s.walk_style
+        custom: s.custom
     }
 }
 
@@ -1018,6 +1141,9 @@ fn state_from(p: Prefs, seed: u64) -> State {
         drums: p.drums
         click_mode: p.click_mode
         meter: p.meter
+        walk_prog: p.walk_prog
+        walk_style: p.walk_style
+        custom: p.custom
         seed: seed
     }
 }
@@ -1159,6 +1285,16 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
         }
         .Meter(i) => s.meter = i
+        .WalkProg(i) => {
+            s.walk_prog = i
+            s.step = 0
+        }
+        .WalkStyle(i) => {
+            s.walk_style = i
+            s.step = 0
+        }
+        .CustomDeg(b, i) => s.custom = custom_set(s.custom, b, i, custom_quality(s.custom, b))
+        .CustomQual(b, i) => s.custom = custom_set(s.custom, b, custom_degree(s.custom, b), i)
         .Position(i) => {
             s.pos = i
             s.step = 0
@@ -1207,7 +1343,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                         play_click(s, false)
                     }
                 } else {
-                    let count = if rhythmic(s) { STEPS * prog_chords(s.prog, s.scale).len() } else { notes_of(s).len() }
+                    let count = if rhythmic(s) { STEPS * bars_of(s) } else { notes_of(s).len() }
                     let next = if count == 0 { 0 } else { (s.step + 1) % count }
                     if count > 0 && next == 0 {
                         s.loops += 1
@@ -1283,6 +1419,9 @@ priv fn mode_from_args(args: [str]) -> u64 {
         if a == "oido" {
             return MODE_EAR
         }
+        if a == "walking" || a == "jazz" {
+            return MODE_WALK
+        }
         if a == "escalas" {
             return MODE_SCALES
         }
@@ -1341,6 +1480,7 @@ test "choices from the command line" {
     assert mode_from_args(["slap"]) == MODE_SLAP
     assert mode_from_args(["oido"]) == MODE_EAR
     assert mode_from_args(["escalas"]) == MODE_SCALES
+    assert mode_from_args(["walking"]) == MODE_WALK
     assert mode_from_args(["5"]) == NONE
     assert mode_from_args(["blues"]) == MODE_GROOVE
     assert prog_from_args(["blues"]) == 1

@@ -1,6 +1,6 @@
 namespace studio
 
-pub const MODE_NAMES: [str; 4] = ["Escalas", "Grooves", "Slap", "Oído"]
+pub const MODE_NAMES: [str; 5] = ["Escalas", "Grooves", "Slap", "Oído", "Walking"]
 
 pub const SWING_NAMES: [str; 3] = ["Recto", "Swing de corcheas", "Swing de semicorcheas"]
 

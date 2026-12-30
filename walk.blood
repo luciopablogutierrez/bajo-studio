@@ -1,0 +1,384 @@
+namespace studio
+
+/// Jazz forms for walking bass, plus a four-bar progression of your own.
+pub const WALK_PROGS: [str; 7] = ["ii–V–I", "ii–V–i menor", "Blues de jazz", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "Propia"]
+pub const WALK_CUSTOM: u64 = 6
+
+/// How the line walks: half notes, chord arpeggio, scale steps, chord tones with a chromatic
+/// approach into the next chord, or guide tones (thirds and sevenths) on the strong beats.
+pub const WALK_STYLES: [str; 5] = ["En 2", "Arpegio", "Escala", "Cromático", "Notas guía"]
+pub const WALK_TWO: u64 = 0
+pub const WALK_ARP: u64 = 1
+pub const WALK_SCALE: u64 = 2
+pub const WALK_CHROM: u64 = 3
+pub const WALK_GUIDE: u64 = 4
+
+pub const WALK_TIPS: [str; 5] = [
+    "Blanca en el 1 (tónica) y en el 3 (quinta): la base del «two-feel» antes de caminar en negras.",
+    "Tónica, tercera, quinta y séptima en cada acorde: aprendé la forma de cada arpegio en el mástil.",
+    "Tónica, segunda, tercera y quinta: caminá por la escala del acorde sin perder la tónica en el 1.",
+    "Notas del acorde y, en el último tiempo, una nota a un semitono de la tónica que viene: así suena un walking.",
+    "Solo terceras y séptimas, siempre la más cercana: escuchá cómo una lleva a la otra en cada cambio.",
+]
+
+/// Custom progression: degrees and qualities a bar can take.
+pub const CUSTOM_DEGREES: [str; 7] = ["I", "ii", "iii", "IV", "V", "vi", "bVII"]
+pub const CUSTOM_QUALITIES: [str; 4] = ["maj7", "m7", "7", "m7b5"]
+pub const CUSTOM_BARS: u64 = 4
+/// I–vi–ii–V, packed: per bar, degree in the low nibble and quality in the high one.
+pub const CUSTOM_DEFAULT: u64 = 0x24111500
+
+priv fn degree_offset(d: u64) -> u64 {
+    match d {
+        1 => 2
+        2 => 4
+        3 => 5
+        4 => 7
+        5 => 9
+        6 => 10
+        _ => 0
+    }
+}
+
+/// The scale that gives a chord quality: Mayor (maj7), Dórica (m7), Mixolidia (7), Locria (m7b5).
+pub fn quality_scale(q: u64) -> u64 {
+    match q {
+        1 => 5
+        2 => 6
+        3 => 12
+        _ => 0
+    }
+}
+
+pub fn custom_degree(packed: u64, bar: u64) -> u64 {
+    ((packed >> (bar * 8)) & 15) % CUSTOM_DEGREES.len()
+}
+
+pub fn custom_quality(packed: u64, bar: u64) -> u64 {
+    ((packed >> (bar * 8 + 4)) & 15) % CUSTOM_QUALITIES.len()
+}
+
+/// `packed` with bar `bar` set to degree `d` and quality `q`.
+pub fn custom_set(packed: u64, bar: u64, d: u64, q: u64) -> u64 {
+    let shift = bar * 8
+    let cleared = packed & (0xFFFFFFFF ^ (255 << shift))
+    cleared | ((d | (q << 4)) << shift)
+}
+
+/// A chord lasting `beats` beats (2 or 4).
+@derive(Copy, Eq)
+pub struct Span {
+    chord: Chord
+    beats: u64
+}
+
+priv fn sp(offset: u64, scale: u64, beats: u64) -> Span {
+    Span { chord: Chord { offset: offset, scale: scale }, beats: beats }
+}
+
+// Qualities as scales: 0 maj7, 1 m7 (natural minor), 5 m7, 6 dominant 7, 12 m7b5,
+// 24 dominant with b9 (minor-key V), 38 dim7.
+/// The chords of a walking form, in time order; every bar adds up to 4 beats.
+pub fn walk_spans(prog: u64, custom: u64) -> Vec<Span> {
+    match prog {
+        0 => [sp(2, 5, 4), sp(7, 6, 4), sp(0, 0, 4), sp(0, 0, 4)]
+        1 => [sp(2, 12, 4), sp(7, 24, 4), sp(0, 1, 4), sp(0, 1, 4)]
+        // Jazz blues in F style: I7 IV7 I7 v-I7 | IV7 #IVo7 I7 VI7 | ii7 V7 I7-VI7 ii7-V7.
+        2 => [sp(0, 6, 4), sp(5, 6, 4), sp(0, 6, 4), sp(7, 5, 2), sp(0, 6, 2), sp(5, 6, 4), sp(6, 38, 4), sp(0, 6, 4), sp(9, 6, 4), sp(2, 5, 4), sp(7, 6, 4), sp(0, 6, 2), sp(9, 6, 2), sp(2, 5, 2), sp(7, 6, 2)]
+        // Rhythm changes, A section: I-VI7 ii-V twice, I-I7 IV-iv, I-V, I.
+        3 => [sp(0, 0, 2), sp(9, 6, 2), sp(2, 5, 2), sp(7, 6, 2), sp(0, 0, 2), sp(9, 6, 2), sp(2, 5, 2), sp(7, 6, 2), sp(0, 0, 2), sp(0, 6, 2), sp(5, 0, 2), sp(5, 5, 2), sp(0, 0, 2), sp(7, 6, 2), sp(0, 0, 4)]
+        // Autumn Leaves in the minor key: iv7 VII7 IIImaj7 VImaj7 ii7b5 V7 i i.
+        4 => [sp(5, 5, 4), sp(10, 6, 4), sp(3, 0, 4), sp(8, 0, 4), sp(2, 12, 4), sp(7, 24, 4), sp(0, 1, 4), sp(0, 1, 4)]
+        5 => [sp(0, 0, 4), sp(9, 5, 4), sp(2, 5, 4), sp(7, 6, 4)]
+        _ => {
+            let out: Vec<Span> = []
+            for b in 0..CUSTOM_BARS {
+                out.push(sp(degree_offset(custom_degree(custom, b)), quality_scale(custom_quality(custom, b)), 4))
+            }
+            out
+        }
+    }
+}
+
+/// Bars in a walking form.
+pub fn walk_bars(prog: u64, custom: u64) -> u64 {
+    let beats: u64 = 0
+    for s in walk_spans(prog, custom) {
+        beats += s.beats
+    }
+    beats / 4
+}
+
+/// The chord sounding on beat `beat` (counted from the start of the form, looping).
+pub fn walk_chord_at(prog: u64, custom: u64, beat: u64) -> Chord {
+    let spans = walk_spans(prog, custom)
+    let total = walk_bars(prog, custom) * 4
+    let b = beat % total
+    let at: u64 = 0
+    for s in spans {
+        if b < at + s.beats {
+            return s.chord
+        }
+        at += s.beats
+    }
+    spans[0].chord
+}
+
+/// The chord after the one sounding on beat `beat`.
+pub fn walk_next_chord(prog: u64, custom: u64, beat: u64) -> Chord {
+    let spans = walk_spans(prog, custom)
+    let total = walk_bars(prog, custom) * 4
+    let b = beat % total
+    let at: u64 = 0
+    for i in 0..spans.len() {
+        if b < at + spans[i].beats {
+            return spans[(i + 1) % spans.len()].chord
+        }
+        at += spans[i].beats
+    }
+    spans[0].chord
+}
+
+/// What a note of the line is: a chord degree as in Hit.deg (0 root, 1 third, 2 fifth,
+/// 3 seventh, 4 octave), ROLE_SECOND for the scale's second, ROLE_APPROACH for a chromatic approach.
+pub const ROLE_SECOND: u64 = 8
+pub const ROLE_APPROACH: u64 = 9
+
+@derive(Copy, Eq)
+pub struct WalkNote {
+    at: u64
+    len: u64
+    pos: NotePos
+    role: u64
+    chord: Chord
+}
+
+/// The rhythm of a bar: half notes for "En 2" and guide tones, quarter notes otherwise.
+pub fn walk_hits(style: u64) -> Vec<Hit> {
+    if style == WALK_TWO || style == WALK_GUIDE {
+        [Hit { at: 0, len: 8, deg: 0, tech: TECH_FINGER }, Hit { at: 8, len: 8, deg: 0, tech: TECH_FINGER }]
+    } else {
+        [Hit { at: 0, len: 4, deg: 0, tech: TECH_FINGER }, Hit { at: 4, len: 4, deg: 0, tech: TECH_FINGER }, Hit { at: 8, len: 4, deg: 0, tech: TECH_FINGER }, Hit { at: 12, len: 4, deg: 0, tech: TECH_FINGER }]
+    }
+}
+
+/// `midi` on the string whose fret is nearest to `near`.
+pub fn place_near(inst: u64, midi: u64, near: u64) -> NotePos {
+    let best = NotePos { string: 0, fret: 0, midi: open_midi(inst, 0) }
+    let best_d: u64 = 999
+    for s in 0..string_count(inst) {
+        let open = open_midi(inst, s)
+        if midi >= open && midi - open <= FRETS {
+            let f = midi - open
+            let d = if f > near { f - near } else { near - f }
+            if d < best_d {
+                best_d = d
+                best = NotePos { string: s, fret: f, midi: midi }
+            }
+        }
+    }
+    best
+}
+
+/// Lowest and highest notes the instrument reaches on this neck.
+priv fn lowest(inst: u64) -> u64 {
+    open_midi(inst, 0)
+}
+
+priv fn highest(inst: u64) -> u64 {
+    open_midi(inst, string_count(inst) - 1) + FRETS
+}
+
+/// The octave of pitch `pc_midi` (any octave) nearest to `prev`, inside the instrument.
+priv fn nearest_octave(inst: u64, any: u64, prev: u64) -> u64 {
+    let pc = any % 12
+    let best: u64 = 0
+    let best_d: u64 = 999
+    for m in lowest(inst)..=highest(inst) {
+        if m % 12 == pc {
+            let d = if m > prev { m - prev } else { prev - m }
+            if d < best_d {
+                best_d = d
+                best = m
+            }
+        }
+    }
+    best
+}
+
+/// The scale's second above the root: 2, else b2, else the third.
+priv fn second_of(scale: u64) -> u64 {
+    let m = scale_mask(scale)
+    if ((m >> 2) & 1) == 1 { 2 } else if ((m >> 1) & 1) == 1 { 1 } else { chord_third(scale) }
+}
+
+priv fn wnote(at: u64, len: u64, pos: NotePos, role: u64, c: Chord) -> WalkNote {
+    WalkNote { at: at, len: len, pos: pos, role: role, chord: c }
+}
+
+/// The whole walking line of a form, bar after bar: chord roots stay near the key's root on the
+/// start string (as in grooves), and every note goes where the hand already is.
+pub fn walk_line(key_root: u64, prog: u64, custom: u64, inst: u64, start: u64, style: u64) -> Vec<WalkNote> {
+    let spans = walk_spans(prog, custom)
+    let near = root_fret(key_root, inst, start)
+    let out: Vec<WalkNote> = []
+    let beat: u64 = 0
+    let prev: u64 = 0
+    for i in 0..spans.len() {
+        let c = spans[i].chord
+        let len = spans[i].beats
+        let a = chord_anchor(chord_root(key_root, c), inst, start, near)
+        let lo = if a.fret == 0 { 0 } else { a.fret - 1 }
+        let nxt = spans[(i + 1) % spans.len()].chord
+        let na = chord_anchor(chord_root(key_root, nxt), inst, start, near)
+        let third = a.midi + chord_third(c.scale)
+        let f = chord_fifth(c.scale)
+        let fifth = a.midi + (if f == 0 { 7 } else { f })
+        let s7 = chord_seventh(c.scale)
+        let seventh = a.midi + (if s7 == 0 { 12 } else { s7 })
+        let at = beat % 4 * 4
+        if style == WALK_TWO {
+            out.push(wnote(at, 8, a, 0, c))
+            if len == 4 {
+                out.push(wnote(at + 8, 8, place(inst, a.string, lo, fifth), 2, c))
+            }
+        } else if style == WALK_GUIDE {
+            // The guide tone nearest to the last one, then the other.
+            let from = if prev == 0 { third } else { prev }
+            let t = nearest_octave(inst, third, from)
+            let sv = nearest_octave(inst, seventh, from)
+            let dt = if t > from { t - from } else { from - t }
+            let ds = if sv > from { sv - from } else { from - sv }
+            let first_third = dt <= ds
+            let g1 = if first_third { t } else { sv }
+            out.push(wnote(at, 8, place_near(inst, g1, a.fret), if first_third { 1 } else { 3 }, c))
+            prev = g1
+            if len == 4 {
+                let g2 = if first_third { nearest_octave(inst, seventh, g1) } else { nearest_octave(inst, third, g1) }
+                out.push(wnote(at + 8, 8, place_near(inst, g2, a.fret), if first_third { 3 } else { 1 }, c))
+                prev = g2
+            }
+        } else {
+            out.push(wnote(at, 4, a, 0, c))
+            if style == WALK_ARP {
+                out.push(wnote(at + 4, 4, place(inst, a.string, lo, third), 1, c))
+                if len == 4 {
+                    out.push(wnote(at + 8, 4, place(inst, a.string, lo, fifth), 2, c))
+                    out.push(wnote(at + 12, 4, place(inst, a.string, lo, seventh), if s7 == 0 { 4 } else { 3 }, c))
+                }
+            } else if style == WALK_SCALE {
+                out.push(wnote(at + 4, 4, place(inst, a.string, lo, a.midi + second_of(c.scale)), ROLE_SECOND, c))
+                if len == 4 {
+                    out.push(wnote(at + 8, 4, place(inst, a.string, lo, third), 1, c))
+                    out.push(wnote(at + 12, 4, place(inst, a.string, lo, fifth), 2, c))
+                }
+            } else {
+                // Chromatic: chord tones, then a semitone into the next root from the side the line is on.
+                let last = if len == 4 {
+                    out.push(wnote(at + 4, 4, place(inst, a.string, lo, third), 1, c))
+                    out.push(wnote(at + 8, 4, place(inst, a.string, lo, fifth), 2, c))
+                    fifth
+                } else {
+                    a.midi
+                }
+                let target = na.midi
+                let ap = if last > target { target + 1 } else if target > lowest(inst) { target - 1 } else { target + 1 }
+                out.push(wnote(at + (len - 1) * 4, 4, place_near(inst, ap, na.fret), ROLE_APPROACH, c))
+            }
+        }
+        beat += len
+    }
+    out
+}
+
+/// Label of a note in the rhythm strip and the tab: "1", "b3", "5", "b7", "2", or "cr".
+pub fn walk_label(n: WalkNote) -> str {
+    if n.role == ROLE_APPROACH {
+        "cr"
+    } else if n.role == ROLE_SECOND {
+        degree_name(n.chord.scale, second_of(n.chord.scale))
+    } else {
+        degree_label(n.chord.scale, n.role)
+    }
+}
+
+test "walking forms fill whole bars" {
+    for p in 0..WALK_PROGS.len() {
+        let beats: u64 = 0
+        for s in walk_spans(p, CUSTOM_DEFAULT) {
+            assert s.beats == 2 || s.beats == 4
+            beats += s.beats
+        }
+        assert beats % 4 == 0
+        assert walk_bars(p, CUSTOM_DEFAULT) > 0
+    }
+    assert walk_bars(2, 0) == 12
+    assert walk_bars(3, 0) == 8
+    // Key of C: ii-V-I is Dm7, G7, Cmaj7.
+    assert bar_chord_name(0, walk_chord_at(0, 0, 0)) == "Dm7"
+    assert bar_chord_name(0, walk_chord_at(0, 0, 4)) == "G7"
+    assert bar_chord_name(0, walk_chord_at(0, 0, 8)) == "Cmaj7"
+    // Minor ii-V-i: Dm7b5, G7.
+    assert bar_chord_name(0, walk_chord_at(1, 0, 0)) == "Dm7b5"
+    assert bar_chord_name(0, walk_chord_at(1, 0, 5)) == "G7"
+    // Jazz blues in F: bar 6 is B diminished; rhythm changes in Bb: bar 1, beat 3 is G7.
+    assert bar_chord_name(5, walk_chord_at(2, 0, 20)) == "Bdim7"
+    assert bar_chord_name(10, walk_chord_at(3, 0, 2)) == "G7"
+    assert bar_chord_name(0, walk_next_chord(0, 0, 0)) == "G7"
+}
+
+test "the custom progression" {
+    assert custom_degree(CUSTOM_DEFAULT, 0) == 0
+    assert custom_degree(CUSTOM_DEFAULT, 1) == 5
+    assert custom_quality(CUSTOM_DEFAULT, 1) == 1
+    assert custom_quality(CUSTOM_DEFAULT, 3) == 2
+    let p = custom_set(CUSTOM_DEFAULT, 2, 3, 0)
+    assert custom_degree(p, 2) == 3 && custom_quality(p, 2) == 0
+    assert custom_degree(p, 1) == 5
+    assert bar_chord_name(0, walk_chord_at(WALK_CUSTOM, p, 8)) == "Fmaj7"
+    assert bar_chord_name(0, walk_chord_at(WALK_CUSTOM, CUSTOM_DEFAULT, 12)) == "G7"
+}
+
+test "a chromatic walking line resolves into each chord" {
+    // C major ii-V-I from the A string (C at fret 3).
+    let line = walk_line(0, 0, 0, 0, 1, WALK_CHROM)
+    assert line.len() == 16
+    for i in 0..line.len() {
+        if line[i].role == ROLE_APPROACH {
+            let next = line[(i + 1) % line.len()]
+            let d = if line[i].pos.midi > next.pos.midi { line[i].pos.midi - next.pos.midi } else { next.pos.midi - line[i].pos.midi }
+            assert d == 1
+            assert next.role == 0
+        }
+    }
+    assert line[0].pos.midi % 12 == 2
+    assert walk_label(line[1]) == "b3"
+    assert walk_label(line[3]) == "cr"
+}
+
+test "every style fits its rhythm and the neck" {
+    for st in 0..WALK_STYLES.len() {
+        for p in 0..WALK_PROGS.len() {
+            let line = walk_line(7, p, CUSTOM_DEFAULT, 0, 0, st)
+            let per_bar = walk_hits(st).len()
+            assert line.len() == walk_bars(p, CUSTOM_DEFAULT) * per_bar
+            for n in line {
+                assert n.pos.fret <= FRETS
+                assert n.at + n.len <= STEPS
+                assert open_midi(0, n.pos.string) + n.pos.fret == n.pos.midi
+            }
+        }
+    }
+}
+
+test "guide tones move by small steps" {
+    let line = walk_line(0, 0, 0, 0, 1, WALK_GUIDE)
+    for i in 1..line.len() {
+        let a = line[i - 1].pos.midi
+        let b = line[i].pos.midi
+        let d = if a > b { a - b } else { b - a }
+        // A change of chord moves by a step or so; inside a chord, 3 to 7 is at most a fifth.
+        assert d <= 7
+        assert line[i].role == 1 || line[i].role == 3
+    }
+}

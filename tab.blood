@@ -1,0 +1,76 @@
+namespace studio
+
+/// One column of tablature: a fret on a string (or a muted "x"), and whether a bar starts there.
+@derive(Copy, Eq)
+pub struct TabCol {
+    string: u64
+    fret: u64
+    mute: bool
+    bar_start: bool
+}
+
+/// Three characters per column: "--3", "-12", "--x".
+priv fn cell(text: str) -> str {
+    if text.len() >= 2 { "-${text}" } else { "--${text}" }
+}
+
+/// The tablature as text, highest string on top, wrapped into systems of at most `max_cols`
+/// columns (breaking at bar lines when it can), with an empty line between systems.
+pub fn tab_lines(inst: u64, cols: [TabCol], max_cols: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = string_count(inst)
+    let first: u64 = 0
+    while first < cols.len() {
+        // Take whole bars while they fit; a bar longer than a system is cut.
+        let last_bar_end = first
+        let k = first + 1
+        for j in (first + 1)..=cols.len() {
+            if j - first > max_cols {
+                break
+            }
+            if j == cols.len() || cols[j].bar_start {
+                last_bar_end = j
+            }
+            k = j
+        }
+        let end = if last_bar_end > first { last_bar_end } else { k }
+        if first > 0 {
+            out.push("")
+        }
+        for r in 0..n {
+            let string = n - 1 - r
+            let name = string_name(inst, string)
+            let row = if name.len() < 2 { "${name} |" } else { "${name}|" }
+            for c in first..end {
+                let col = cols[c]
+                if col.bar_start && c > first {
+                    row = "${row}-|"
+                }
+                let text = if col.string != string { "---" } else if col.mute { cell("x") } else { cell("${col.fret}") }
+                row = "${row}${text}"
+            }
+            out.push("${row}-|")
+        }
+        first = end
+    }
+    out
+}
+
+test "tablature lines" {
+    // Open E, then fret 12 on the A string; a new bar with a muted note on D.
+    let cols = [
+        TabCol { string: 0, fret: 0, mute: false, bar_start: true },
+        TabCol { string: 1, fret: 12, mute: false, bar_start: false },
+        TabCol { string: 2, fret: 5, mute: true, bar_start: true },
+    ]
+    let lines = tab_lines(0, cols, 16)
+    assert lines.len() == 4
+    assert lines[0] == "G |-------|----|"
+    assert lines[1] == "D |-------|--x-|"
+    assert lines[2] == "A |----12-|----|"
+    assert lines[3] == "E |--0----|----|"
+    // Wrapped at the bar line: two systems with a blank line between.
+    let wrapped = tab_lines(0, cols, 2)
+    assert wrapped.len() == 9
+    assert wrapped[4] == ""
+}
