@@ -18,7 +18,7 @@ Una app de escritorio para practicar bajo: escalas, grooves, walking, slap y oí
 
 ## Qué tiene
 
-Bajo Studio muestra el mástil completo, hasta el traste 15, y marca qué tocar y cuándo. Cada nota se puede tocar con un clic, y la que suena se ilumina en turquesa.
+Bajo Studio muestra el mástil completo, de 15 o de 24 trastes, y marca qué tocar y cuándo. Cada nota se puede tocar con un clic, y la que suena se ilumina en turquesa.
 
 | Modo | Para qué sirve |
 |---|---|
@@ -32,6 +32,7 @@ Bajo Studio muestra el mástil completo, hasta el traste 15, y marca qué tocar 
 Y además:
 
 - Bajo de 4 cuerdas (E A D G), 5 (B E A D G) o 6 (B E A D G C).
+- Mástil de 15 o 24 trastes, vista para zurdos (la cejuela a la derecha, como se ve al tocar) y fretless: sin trastes, con líneas guía tenues y un timbre propio que ataca más suave y sostiene más.
 - Las 12 tónicas y las escalas que existen, de las básicas a las más raras. Hay pentatónicas y blues, los siete modos griegos, los modos de la menor melódica y de la menor armónica, escalas exóticas (húngaras, napolitanas, persa, enigmática), simétricas (tonos enteros, disminuidas, aumentada), bebop y escalas orientales (hirajoshi, in sen, pelog y otras).
 - Las notas se escriben según la tonalidad: Db mayor lleva Gb y no F#, y F# mayor lleva E#.
 - Los grados se escriben como corresponde en cada escala (#4 en la lidia, #2 y #5 en la alterada, bb7 en la ultralocria) y el acorde de la escala sale con su nombre: maj7#5, m7b5, dim7, 7sus4...

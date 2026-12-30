@@ -192,8 +192,11 @@ pub fn tuning_name(inst: u64) -> str {
     names
 }
 
-/// Highest fret drawn on the neck.
+/// Last fret of the standard neck; a 24-fret neck is an option (see NECK_FRETS).
 pub const FRETS: u64 = 15
+
+/// The two neck lengths, by their last fret.
+pub const NECK_FRETS: [u64; 2] = [15, 24]
 
 /// Frets covered by one hand position (one finger per fret plus a stretch).
 pub const WINDOW: u64 = 5
@@ -389,19 +392,20 @@ pub fn run_up(root: u64, scale: u64, inst: u64, start: u64, pos: u64) -> Vec<Not
     out
 }
 
-/// The notes to play, in order, for a pattern (see PATTERN_NAMES).
-pub fn pattern(root: u64, scale: u64, inst: u64, start: u64, pos: u64, kind: u64) -> Vec<NotePos> {
+/// Like `pattern`, on a neck whose last fret is `top` (15 or 24): the lines that climb the
+/// neck may go that high.
+pub fn pattern_on(root: u64, scale: u64, inst: u64, start: u64, pos: u64, kind: u64, top: u64) -> Vec<NotePos> {
     if kind == 5 {
         return there_and_back(one_string(root, scale, inst, start))
     }
     if kind == 6 {
-        return there_and_back(two_octaves(root, scale, inst, start, pos))
+        return there_and_back(two_octaves(root, scale, inst, start, pos, top))
     }
     if kind == 7 {
         return inversions(root, scale, inst, start, pos)
     }
     if kind == 8 {
-        return there_and_back(bass_shape(root, scale, inst, start))
+        return there_and_back(bass_shape(root, scale, inst, start, top))
     }
     let up = run_up(root, scale, inst, start, pos)
     let out: Vec<NotePos> = []
@@ -462,7 +466,7 @@ pub fn one_string(root: u64, scale: u64, inst: u64, start: u64) -> Vec<NotePos> 
 
 /// Two octaves up from the position's opening note: each note goes on the next string up when
 /// that keeps the hand near, otherwise the hand shifts along the current string.
-pub fn two_octaves(root: u64, scale: u64, inst: u64, start: u64, pos: u64) -> Vec<NotePos> {
+pub fn two_octaves(root: u64, scale: u64, inst: u64, start: u64, pos: u64, top_fret: u64) -> Vec<NotePos> {
     let f0 = anchor_fret(root, scale, inst, start, pos)
     let first = open_midi(inst, start) + f0
     let rest: Vec<u64> = []
@@ -471,23 +475,23 @@ pub fn two_octaves(root: u64, scale: u64, inst: u64, start: u64, pos: u64) -> Ve
             rest.push(m)
         }
     }
-    place_line(inst, start, f0, rest)
+    place_line(inst, start, f0, rest, top_fret)
 }
 
 /// The classic bass shape of the root chord: root, fifth, octave and the third above it
 /// (a tenth), from the root on the start string.
-pub fn bass_shape(root: u64, scale: u64, inst: u64, start: u64) -> Vec<NotePos> {
+pub fn bass_shape(root: u64, scale: u64, inst: u64, start: u64, top_fret: u64) -> Vec<NotePos> {
     let f0 = root_fret(root, inst, start)
     let r = open_midi(inst, start) + f0
     let fifth = if chord_fifth(scale) > 0 { chord_fifth(scale) } else { 7 }
     let rest: Vec<u64> = [r + fifth, r + 12, r + 12 + chord_third(scale)]
-    place_line(inst, start, f0, rest)
+    place_line(inst, start, f0, rest, top_fret)
 }
 
 /// Places a rising line on the neck from fret `f0` of the start string: each note goes to the
 /// next string up when that keeps the hand near, otherwise the hand shifts along the string.
-/// Stops at the last fret.
-pub fn place_line(inst: u64, start: u64, f0: u64, rest: Vec<u64>) -> Vec<NotePos> {
+/// Stops at the last fret, `top_fret`.
+pub fn place_line(inst: u64, start: u64, f0: u64, rest: Vec<u64>, top_fret: u64) -> Vec<NotePos> {
     let out: Vec<NotePos> = [NotePos { string: start, fret: f0, midi: open_midi(inst, start) + f0 }]
     let s = start
     let hand = f0
@@ -496,13 +500,13 @@ pub fn place_line(inst: u64, start: u64, f0: u64, rest: Vec<u64>) -> Vec<NotePos
         // Prefer the next string when its fret stays within a stretch behind the hand.
         let next_ok = s < top && m >= open_midi(inst, s + 1) && m - open_midi(inst, s + 1) + 3 >= hand
         let here = m - open_midi(inst, s)
-        if next_ok && (here > hand + 3 || here > FRETS) {
+        if next_ok && (here > hand + 3 || here > top_fret) {
             s += 1
-        } else if here > FRETS && s < top {
+        } else if here > top_fret && s < top {
             s += 1
         }
         let f = m - open_midi(inst, s)
-        if f > FRETS {
+        if f > top_fret {
             break
         }
         out.push(NotePos { string: s, fret: f, midi: m })
@@ -604,11 +608,11 @@ test "more strings reach higher in the same position" {
 }
 
 test "patterns" {
-    let asc = pattern(0, 0, 0, 1, 0, 0)
-    let desc = pattern(0, 0, 0, 1, 0, 1)
-    let both = pattern(0, 0, 0, 1, 0, 2)
-    let oct = pattern(0, 0, 0, 1, 0, 3)
-    let arp = pattern(0, 0, 0, 1, 0, 4)
+    let asc = pattern_on(0, 0, 0, 1, 0, 0, FRETS)
+    let desc = pattern_on(0, 0, 0, 1, 0, 1, FRETS)
+    let both = pattern_on(0, 0, 0, 1, 0, 2, FRETS)
+    let oct = pattern_on(0, 0, 0, 1, 0, 3, FRETS)
+    let arp = pattern_on(0, 0, 0, 1, 0, 4, FRETS)
     assert desc.len() == asc.len()
     assert desc[0].midi == asc[asc.len() - 1].midi
     assert both.len() == asc.len() * 2 - 1
@@ -689,11 +693,13 @@ test "one string, two octaves and inversions" {
     let one = one_string(0, 0, 0, 1)
     assert one.len() == 8
     assert one[0].fret == 0 && one[7].fret == 12
-    assert pattern(0, 0, 0, 1, 0, 5).len() == 15
+    assert pattern_on(0, 0, 0, 1, 0, 5, FRETS).len() == 15
     // A major from the E string reaches fret 14 of the G string; C from the A string would
     // need fret 17, so that one stops at the last fret.
-    assert two_octaves(0, 0, 0, 1, 0).len() < 15
-    let two = two_octaves(9, 0, 0, 0, 0)
+    assert two_octaves(0, 0, 0, 1, 0, FRETS).len() < 15
+    // On a 24-fret neck the same run reaches its two octaves (fret 17 of the G string).
+    assert two_octaves(0, 0, 0, 1, 0, 24).len() == 15
+    let two = two_octaves(9, 0, 0, 0, 0, FRETS)
     assert two.len() == 15
     assert two[14].midi == two[0].midi + 24
     for i in 1..two.len() {
@@ -722,10 +728,10 @@ test "arpeggio family and the 1-5-8-10 shape" {
     assert chord_name(0, 70) == "Cdim7"
     assert degree_name(70, 9) == "bb7"
     assert degree_name(61, 8) == "#5"
-    let shape = bass_shape(9, 59, 0, 0)
+    let shape = bass_shape(9, 59, 0, 0, FRETS)
     assert shape.len() == 4
     assert shape[0].fret == 5 && shape[0].string == 0
     assert shape[1].midi == shape[0].midi + 7
     assert shape[3].midi == shape[0].midi + 16
-    assert pattern(9, 66, 0, 0, 0, 8).len() == 7
+    assert pattern_on(9, 66, 0, 0, 0, 8, FRETS).len() == 7
 }

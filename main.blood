@@ -99,6 +99,9 @@ pub enum Msg {
     HarmSeventh(u64)
     ToggleChar
     KeyCycle(u64)
+    NeckFrets(u64)
+    Hand(u64)
+    ToggleFretless
 }
 
 @derive(Copy)
@@ -179,6 +182,10 @@ pub struct State {
     show_char: bool = false
     // Key change after each loop (KEY_CYCLES).
     key_cycle: u64 = 0
+    // The neck: 24 frets instead of 15, drawn for a left-handed player, without frets.
+    frets24: bool = false
+    lefty: bool = false
+    fretless: bool = false
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -324,7 +331,37 @@ fn note_label(s: State, string: u64, fret: u64, lo: u64) -> str {
 }
 
 fn notes_of(s: State) -> Vec<NotePos> {
-    pattern(s.root, s.scale, s.inst, s.start, s.pos, s.pattern)
+    pattern_on(s.root, s.scale, s.inst, s.start, s.pos, s.pattern, neck_of(s).frets)
+}
+
+/// How the neck is drawn: its last fret, the width of one fret's column, and whether it is
+/// left-handed (nut on the right) or fretless.
+@derive(Copy)
+struct Neck {
+    frets: u64
+    cell: f32
+    left: bool
+    fretless: bool
+}
+
+fn neck_of(s: State) -> Neck {
+    let frets = NECK_FRETS[if s.frets24 { 1 } else { 0 }]
+    Neck { frets: frets, cell: BOARD_W / (frets + 1).to_f32(), left: s.lefty, fretless: s.fretless }
+}
+
+/// The fret shown in column `k`, counted from the left: a left-handed neck starts at the top fret.
+fn fret_at(g: Neck, k: u64) -> u64 {
+    if g.left { g.frets - k } else { k }
+}
+
+/// The column of fret `f`.
+fn column_of(g: Neck, f: u64) -> u64 {
+    if g.left { g.frets - f } else { f }
+}
+
+/// The timbre a note is played with: the fretless one on a fretless neck.
+fn tone_of(s: State) -> u64 {
+    if s.fretless { TONE_FRETLESS } else { s.tone }
 }
 
 /// What a hit shows in the rhythm strip: its degree, and in slap mode its technique.
@@ -341,7 +378,7 @@ fn ear_choices(s: State) -> Vec<NotePos> {
     let lo = window_start(s.root, s.scale, s.inst, s.start, s.pos)
     let out: Vec<NotePos> = []
     for string in 0..string_count(s.inst) {
-        for f in 0..=FRETS {
+        for f in 0..=neck_of(s).frets {
             let pc = pitch_class(s.inst, string, f)
             if in_window(f, lo) && in_scale(s.root, s.scale, pc) && pc != s.root {
                 out.push(NotePos { string: string, fret: f, midi: open_midi(s.inst, string) + f })
@@ -435,12 +472,20 @@ fn bit_of(x: u64, b: u64) -> bool {
 
 /// Marker frets: one dot, or two at the octave.
 fn is_marker(f: u64) -> bool {
-    f == 3 || f == 5 || f == 7 || f == 9 || f == 12 || f == 15
+    f == 3 || f == 5 || f == 7 || f == 9 || f == 12 || f == 15 || f == 17 || f == 19 || f == 21 || f == 24
+}
+
+/// A key for the neck's static drawings: they are cached by key, so it names the layout.
+fn neck_key(g: Neck) -> str {
+    let left: u64 = if g.left { 1 } else { 0 }
+    let smooth: u64 = if g.fretless { 1 } else { 0 }
+    "${g.frets}_${left}_${smooth}"
 }
 
 /// Strings and frets for `n` strings of height `ch`, over the wood gradient; notes are drawn
-/// over it as buttons and the position dots sit under the neck.
-fn paint_board(mut c: ui.canvas.Ctx, n: u64, ch: f32) {
+/// over it as buttons and the position dots sit under the neck. A left-handed neck is the mirror
+/// image (nut on the right); a fretless one keeps only faint guide lines where the frets would be.
+fn paint_board(mut c: ui.canvas.Ctx, n: u64, ch: f32, g: Neck) {
     let bh = n.to_f32() * ch
     let grain = ui.Color.srgb(20u8, 12u8, 8u8, 0.22)
     let fret_shadow = ui.Color.srgb(10u8, 6u8, 4u8, 0.45)
@@ -454,32 +499,46 @@ fn paint_board(mut c: ui.canvas.Ctx, n: u64, ch: f32) {
         let bend: f32 = if k % 2 == 0 { 3.0 } else { -3.0 }
         c.quad_bezier(ui.canvas.Pt.new(0.0, y0), ui.canvas.Pt.new(BOARD_W * 0.5, y0 + bend), ui.canvas.Pt.new(BOARD_W, y0 - bend * 0.5), ui.canvas.StrokeStyle { width: 1.0, ink: grain })
     }
-    for f in 0..=FRETS {
-        let x = (f + 1).to_f32() * CELL_W
+    let guide_ink = ui.Color.srgb(222u8, 206u8, 172u8, 0.22)
+    for f in 0..=g.frets {
+        // The wire between fret f and fret f + 1 (f = 0 is the nut).
+        let x = if g.left { BOARD_W - (f + 1).to_f32() * g.cell } else { (f + 1).to_f32() * g.cell }
         if f == 0 {
             c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, bh), ui.canvas.StrokeStyle { width: 8.0, ink: nut_ink })
+        } else if g.fretless {
+            c.line(ui.canvas.Pt.new(x, 2.0), ui.canvas.Pt.new(x, bh - 2.0), ui.canvas.StrokeStyle { width: 1.0, ink: guide_ink })
         } else {
-            c.line(ui.canvas.Pt.new(x + 1.5, 2.0), ui.canvas.Pt.new(x + 1.5, bh - 2.0), ui.canvas.StrokeStyle { width: 2.0, ink: fret_shadow })
+            let sx: f32 = if g.left { -1.5 } else { 1.5 }
+            c.line(ui.canvas.Pt.new(x + sx, 2.0), ui.canvas.Pt.new(x + sx, bh - 2.0), ui.canvas.StrokeStyle { width: 2.0, ink: fret_shadow })
             c.line(ui.canvas.Pt.new(x, 2.0), ui.canvas.Pt.new(x, bh - 2.0), ui.canvas.StrokeStyle { width: 2.5, ink: fret_ink })
         }
     }
-    // Row 0 is the highest string: gauges grow toward the low strings.
+    // Row 0 is the highest string: gauges grow toward the low strings. They start in the middle
+    // of the open-string column.
+    let x0: f32 = if g.left { 0.0 } else { g.cell * 0.5 }
+    let x1: f32 = if g.left { BOARD_W - g.cell * 0.5 } else { BOARD_W }
     for r in 0..n {
         let y = (r.to_f32() + 0.5) * ch
         let w = 1.0 + r.to_f32() * 0.7
-        c.line(ui.canvas.Pt.new(CELL_W * 0.5, y + 1.5), ui.canvas.Pt.new(BOARD_W, y + 1.5), ui.canvas.StrokeStyle { width: w, ink: string_shadow })
-        c.line(ui.canvas.Pt.new(CELL_W * 0.5, y), ui.canvas.Pt.new(BOARD_W, y), ui.canvas.StrokeStyle { width: w, ink: string_ink })
+        c.line(ui.canvas.Pt.new(x0, y + 1.5), ui.canvas.Pt.new(x1, y + 1.5), ui.canvas.StrokeStyle { width: w, ink: string_shadow })
+        c.line(ui.canvas.Pt.new(x0, y), ui.canvas.Pt.new(x1, y), ui.canvas.StrokeStyle { width: w, ink: string_ink })
     }
 }
 
-/// Position dots under the neck, where the notes never cover them.
-fn paint_dots(mut c: ui.canvas.Ctx) {
+/// Position dots under the neck, where the notes never cover them: one dot, two at each octave.
+fn paint_dots(mut c: ui.canvas.Ctx, g: Neck) {
     let dot = ui.canvas.StrokeStyle { width: 6.0, ink: ui.Color.srgb(240u8, 164u8, 48u8, 0.75) }
-    for f in [3u64, 5, 7, 9, 15] {
-        c.arc(ui.canvas.Pt.new((f.to_f32() + 0.5) * CELL_W, 5.0), 3.0, 0.0, 6.2832, dot)
+    for f in [3u64, 5, 7, 9, 12, 15, 17, 19, 21, 24] {
+        if f <= g.frets {
+            let x = (column_of(g, f).to_f32() + 0.5) * g.cell
+            if f == 12 || f == 24 {
+                c.arc(ui.canvas.Pt.new(x - 7.0, 5.0), 3.0, 0.0, 6.2832, dot)
+                c.arc(ui.canvas.Pt.new(x + 7.0, 5.0), 3.0, 0.0, 6.2832, dot)
+            } else {
+                c.arc(ui.canvas.Pt.new(x, 5.0), 3.0, 0.0, 6.2832, dot)
+            }
+        }
     }
-    c.arc(ui.canvas.Pt.new(12.5 * CELL_W - 7.0, 5.0), 3.0, 0.0, 6.2832, dot)
-    c.arc(ui.canvas.Pt.new(12.5 * CELL_W + 7.0, 5.0), 3.0, 0.0, 6.2832, dot)
 }
 
 /// A point `t` along the logo's strings and `o` across them, around the tile's centre (24 degrees up).
@@ -559,7 +618,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let tab_mark = v.style(ui.Style { bg: .Some(amber), radius: 2.0 })
     // Notes on the neck. Out-of-position notes are small and faint; the sounding one grows.
     let pad_y: f32 = if s.inst == 2 { 4.0 } else { 5.0 }
-    let pill = ui.Style { radius: 15.0, pad: ui.Insets.xy(9.0, pad_y), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.35, animate: true }
+    // On a 24-fret neck the columns are narrower, so the notes are too.
+    let g = neck_of(s)
+    let wide = g.frets <= FRETS
+    let pill = ui.Style { radius: 15.0, pad: ui.Insets.xy(if wide { 9.0 } else { 4.0 }, pad_y), font: ui.Font.sized(if wide { 13.0 } else { 12.0 }, ui.FACE_SEMIBOLD), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.35, animate: true }
     let pill_root = v.style(ui.Style { bg: .Some(amber), hover_bg: .Some(amber_hi), color: .Some(ink), ..pill })
     let pill_in = v.style(ui.Style { bg: .Some(cream), hover_bg: .Some(ui.Color.srgb(255u8, 250u8, 238u8, 1.0)), color: .Some(ink), ..pill })
     let pill_out = v.style(ui.Style { bg: .Some(cream.with_alpha(0.16)), hover_bg: .Some(cream.with_alpha(0.3)), color: .Some(cream.with_alpha(0.6)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), shadow_alpha: 0.0, ..pill })
@@ -717,13 +779,14 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     }
                 }
                 v.stack("board${n}", ui.Box { w: .Fixed { pt: BOARD_W }, h: .Fixed { pt: bh }, style: board_style }) { mut v =>
-                    v.canvas_static("wires", ui.Size { w: BOARD_W, h: bh }) { mut c => paint_board(mut c, n, ch) }
+                    v.canvas_static("wires${neck_key(g)}", ui.Size { w: BOARD_W, h: bh }) { mut c => paint_board(mut c, n, ch, g) }
                     v.col("cells", ui.Box { w: .Fixed { pt: BOARD_W }, h: .Fixed { pt: bh } }) { mut v =>
                         for r in 0..n {
                             let string = n - 1 - r
                             v.row("s${string}", ui.Box { w: .Fixed { pt: BOARD_W }, h: .Fixed { pt: ch } }) { mut v =>
-                                for f in 0..=FRETS {
-                                    v.col("f${f}", ui.Box { w: .Fixed { pt: CELL_W }, h: .Fixed { pt: ch }, align: .Center, justify: .Center }) { mut v =>
+                                for k in 0..=g.frets {
+                                    let f = fret_at(g, k)
+                                    v.col("f${f}", ui.Box { w: .Fixed { pt: g.cell }, h: .Fixed { pt: ch }, align: .Center, justify: .Center }) { mut v =>
                                         let pc = pitch_class(s.inst, string, f)
                                         let follow = rhythm && (s.chord || walk)
                                         let in_chord = follow && is_chord_tone(croot, cur.scale, pc)
@@ -766,13 +829,14 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     }
                 }
                 v.row("frets", ui.Box { w: .Fixed { pt: BOARD_W } }) { mut v =>
-                    for f in 0..=FRETS {
-                        v.col("n${f}", ui.Box { w: .Fixed { pt: CELL_W }, align: .Center }) { mut v =>
+                    for k in 0..=g.frets {
+                        let f = fret_at(g, k)
+                        v.col("n${f}", ui.Box { w: .Fixed { pt: g.cell }, align: .Center }) { mut v =>
                             v.text("t", "${f}", if is_marker(f) { fret_mark } else { fret_num })
                         }
                     }
                 }
-                v.canvas_static("dots", ui.Size { w: BOARD_W, h: 10.0 }) { mut c => paint_dots(mut c) }
+                v.canvas_static("dots${neck_key(g)}", ui.Size { w: BOARD_W, h: 10.0 }) { mut c => paint_dots(mut c, g) }
                 if rhythm {
                     v.row("rhythm", ui.Box { w: .Fixed { pt: BOARD_W }, align: .Center, gap: 0.0 }) { mut v =>
                         v.col("label", ui.Box { w: .Fixed { pt: 116.0 } }) { mut v =>
@@ -1169,6 +1233,17 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             segs(mut v, "pos", POSITION_NAMES, s.pos, look) { i => Msg.Position(i) }
                         }
                     }
+                    v.row("r_neck", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                        v.text("l_neck", "Mástil", muted)
+                        segs(mut v, "frets", ["15 trastes", "24 trastes"], if s.frets24 { 1 } else { 0 }, look) { i => Msg.NeckFrets(i) }
+                        v.spacer("g3", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+                        segs(mut v, "hand", ["Diestro", "Zurdo"], if s.lefty { 1 } else { 0 }, look) { i => Msg.Hand(i) }
+                        v.spacer("g4", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+                        v.button_styled("fretless", "Fretless", if s.fretless { btn_on } else { btn_quiet }, Msg.ToggleFretless)
+                        if s.fretless {
+                            v.text("l_fretless", "Sin trastes y con su propio timbre.", small)
+                        }
+                    }
                 }
             }
 
@@ -1187,7 +1262,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         if !rhythm {
                             v.spacer("g2", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
                             v.text("l_tone", "Timbre", muted)
-                            segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) }
+                            if s.fretless { v.text("l_tone2", "Fretless (lo marca VISTA)", small) } else { segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) } }
                         }
                     }
                     v.row("keys", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -1198,7 +1273,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     if s.mode == MODE_GROOVE || s.mode == MODE_WALK {
                         v.row("feel2", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                             v.text("l_tone", "Timbre", muted)
-                            segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) }
+                            if s.fretless { v.text("l_tone2", "Fretless (lo marca VISTA)", small) } else { segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) } }
                         }
                     }
                 }
@@ -1456,7 +1531,7 @@ fn pluck(s: State, midi: u64, len: f32) needs { BassAudio } {
     if s.mode == MODE_SLAP {
         play_pcm(s, slap_note(midi, len, TECH_THUMB, 0.8))
     } else {
-        play_pcm(s, bass_note(midi, len, s.tone, 0.8))
+        play_pcm(s, bass_note(midi, len, tone_of(s), 0.8))
     }
 }
 
@@ -1484,7 +1559,7 @@ fn sound_step(s: State) needs { BassAudio } {
             if s.mode == MODE_SLAP {
                 play_pcm(s, slap_note(n.midi, len, h.tech, 0.8))
             } else {
-                play_pcm(s, bass_note(n.midi, len, s.tone, 0.8))
+                play_pcm(s, bass_note(n.midi, len, tone_of(s), 0.8))
             }
         }
         return
@@ -1494,7 +1569,7 @@ fn sound_step(s: State) needs { BassAudio } {
         metronome(s, click_kind(s.click_mode, s.meter, s.ticks))
         backing_beat(s)
         let len = std.f32.min(beat_seconds(s.bpm) * 0.95, 1.5)
-        play_pcm(s, bass_note(notes[s.step].midi, len, s.tone, 0.8))
+        play_pcm(s, bass_note(notes[s.step].midi, len, tone_of(s), 0.8))
     }
 }
 
@@ -1733,6 +1808,9 @@ fn prefs_of(s: State) -> Prefs {
         backing: s.backing
         show_char: s.show_char
         key_cycle: s.key_cycle
+        frets24: s.frets24
+        lefty: s.lefty
+        fretless: s.fretless
     }
 }
 
@@ -1771,6 +1849,9 @@ fn state_from(p: Prefs, seed: u64) -> State {
         backing: p.backing
         show_char: p.show_char
         key_cycle: p.key_cycle
+        frets24: p.frets24
+        lefty: p.lefty
+        fretless: p.fretless
         seed: seed
     }
 }
@@ -1871,7 +1952,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         .Pick(string, fret) => {
             let midi = open_midi(s.inst, string) + fret
             if s.mode == MODE_TUNER {
-                play_pcm(s, bass_note(midi, 2.0, s.tone, 0.8))
+                play_pcm(s, bass_note(midi, 2.0, tone_of(s), 0.8))
             } else if s.mode == MODE_EAR {
                 pluck(s, midi, 0.9)
                 ear_answer(mut s, pitch_class(s.inst, string, fret))
@@ -2076,6 +2157,12 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         .HarmSeventh(i) => s.harm_sev = i
         .ToggleChar => s.show_char = !s.show_char
         .KeyCycle(i) => s.key_cycle = i
+        .NeckFrets(i) => {
+            s.frets24 = i == 1
+            s.step = 0
+        }
+        .Hand(i) => s.lefty = i == 1
+        .ToggleFretless => s.fretless = !s.fretless
         .Slower => {
             if s.bpm > 40 {
                 s.bpm -= 10

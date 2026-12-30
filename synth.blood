@@ -20,6 +20,9 @@ priv fn harmonic(tone: u64, h: u64) -> f32 {
         if h == 2 { 0.45 } else if h == 3 { 0.18 } else { 0.06 }
     } else if tone == 1 {
         if h == 2 { 0.6 } else if h == 3 { 0.4 } else { 0.25 }
+    } else if tone == TONE_FRETLESS {
+        // Fretless: strong mids, the "mwah" of the string against the bare wood.
+        if h == 2 { 0.55 } else if h == 3 { 0.5 } else { 0.3 }
     } else {
         if h == 2 { 0.7 } else if h == 3 { 0.55 } else { 0.45 }
     }
@@ -27,14 +30,18 @@ priv fn harmonic(tone: u64, h: u64) -> f32 {
 
 /// Low-pass cutoff in Hz for a tone color.
 priv fn cutoff(tone: u64) -> f32 {
-    if tone == 0 { 700.0 } else if tone == 1 { 1800.0 } else { 3200.0 }
+    if tone == 0 { 700.0 } else if tone == 1 { 1800.0 } else if tone == TONE_FRETLESS { 1300.0 } else { 3200.0 }
 }
+
+/// The fretless timbre, used when the neck is fretless (not one of the TONE_NAMES choices).
+pub const TONE_FRETLESS: u64 = 3
 
 /// Amplitude envelope at time t of a note lasting `len` seconds: 3 ms attack, a decay
 /// toward 45 % of the peak, and a 60 ms fade at the end so notes never click.
 pub fn envelope(t: f32, len: f32, tone: u64) -> f32 {
-    let attack = std.f32.min(t / 0.003, 1.0)
-    let speed: f32 = if tone == 2 { 7.0 } else { 4.0 }
+    // The fretless speaks a little later and sings longer.
+    let attack = std.f32.min(t / (if tone == TONE_FRETLESS { 0.014 } else { 0.003 }), 1.0)
+    let speed: f32 = if tone == 2 { 7.0 } else if tone == TONE_FRETLESS { 1.6 } else { 4.0 }
     let decay = 0.45 + 0.55 * std.f32.exp(-t * speed)
     let left = len - t
     let release = std.f32.clamp(left / 0.06, 0.0, 1.0)
@@ -258,4 +265,9 @@ test "pad chord" {
         }
     }
     assert peak > 1000 && peak < 20000
+}
+test "the fretless speaks softer and sings longer" {
+    assert envelope(0.004, 2.0, TONE_FRETLESS) < envelope(0.004, 2.0, 0)
+    assert envelope(1.0, 2.0, TONE_FRETLESS) > envelope(1.0, 2.0, 0)
+    assert bass_note(40, 0.5, TONE_FRETLESS, 0.8).len() == 22050
 }
