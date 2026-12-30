@@ -29,6 +29,8 @@ pub struct Prefs {
     walk_prog: u64 = 0
     walk_style: u64 = 5
     custom: u64 = 0x24111500
+    mic_dev: u64 = 99
+    lat_ms: i64 = 0
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
@@ -60,6 +62,8 @@ pub fn sanitize(p: Prefs) -> Prefs {
         walk_prog: if p.walk_prog < WALK_PROGS.len() { p.walk_prog } else { 0 }
         walk_style: if p.walk_style < WALK_STYLES.len() { p.walk_style } else { 5 }
         custom: p.custom % 4294967296
+        mic_dev: if p.mic_dev < 4 { p.mic_dev } else { 99 }
+        lat_ms: std.num.clamp(p.lat_ms, -500, 500)
     }
 }
 

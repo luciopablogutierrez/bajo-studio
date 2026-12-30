@@ -244,7 +244,50 @@ static size_t mic_total = 0;      /* samples captured since start */
 static volatile LONG mic_running = 0;
 static CRITICAL_SECTION mic_lock;
 static int mic_lock_ready = 0;
+static UINT mic_device = WAVE_MAPPER;
 
+/* Note attacks: a fast envelope jumping over a slow one. Each onset is stamped on the
+ * QueryPerformanceCounter clock (microseconds), like bass_clock_us, so Blood can compare it
+ * with the time it started each beat. */
+#define ONSETS 64
+static int64_t onset_us[ONSETS];
+static size_t onset_w = 0, onset_r = 0;
+static float env_fast = 0, env_slow = 0;
+static size_t since_onset = 0;
+static int mic_peak = 0;          /* peak of the last buffer, 0..1000 */
+
+static int64_t now_us(void) {
+    static LARGE_INTEGER freq = {0};
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    return (int64_t)(c.QuadPart / freq.QuadPart) * 1000000 + (int64_t)(c.QuadPart % freq.QuadPart) * 1000000 / freq.QuadPart;
+}
+
+/* The app's clock in microseconds. */
+int64_t bass_clock_us(void) {
+    return now_us();
+}
+
+static void find_onsets(const int16_t *x, size_t n, int64_t end_us) {
+    const float fast_k = 0.0113f, slow_k = 0.00038f;   /* about 2 ms and 60 ms */
+    int peak = 0;
+    for (size_t i = 0; i < n; i++) {
+        float a = (float)(x[i] < 0 ? -x[i] : x[i]) / 32768.0f;
+        int p = (int)(a * 1000.0f);
+        if (p > peak) peak = p;
+        env_fast += (a - env_fast) * fast_k;
+        env_slow += (a - env_slow) * slow_k;
+        since_onset++;
+        if (env_fast > env_slow * 2.5f + 0.008f && since_onset > BASS_RATE / 11) {
+            since_onset = 0;
+            onset_us[onset_w % ONSETS] = end_us - (int64_t)(n - i) * 1000000 / BASS_RATE;
+            onset_w++;
+            if (onset_w - onset_r > ONSETS) onset_r = onset_w - ONSETS;
+        }
+    }
+    mic_peak = peak > 1000 ? 1000 : peak;
+}
 static DWORD WINAPI mic_pump(LPVOID unused) {
     (void)unused;
     while (mic_running) {
@@ -252,7 +295,9 @@ static DWORD WINAPI mic_pump(LPVOID unused) {
         for (int k = 0; k < MIC_CHUNKS && mic_running; k++) {
             if (mic_hdr[k].dwFlags & WHDR_DONE) {
                 size_t n = mic_hdr[k].dwBytesRecorded / sizeof(int16_t);
+                int64_t end_us = now_us();
                 EnterCriticalSection(&mic_lock);
+                find_onsets(mic_chunk[k], n, end_us);
                 for (size_t i = 0; i < n; i++) {
                     mic_ring[(mic_total + i) % MIC_RING] = mic_chunk[k][i];
                 }
@@ -283,13 +328,16 @@ int bass_mic_start(void) {
     fmt.wBitsPerSample = 16;
     fmt.nBlockAlign = 2;
     fmt.nAvgBytesPerSec = BASS_RATE * 2;
-    if (waveInOpen(&mic_in, WAVE_MAPPER, &fmt, (DWORD_PTR)mic_event, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+    if (waveInOpen(&mic_in, mic_device, &fmt, (DWORD_PTR)mic_event, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
         mic_in = NULL;
         return -1;
     }
     EnterCriticalSection(&mic_lock);
     memset(mic_ring, 0, sizeof mic_ring);
     mic_total = 0;
+    onset_r = onset_w;
+    env_fast = env_slow = 0;
+    mic_peak = 0;
     LeaveCriticalSection(&mic_lock);
     for (int k = 0; k < MIC_CHUNKS; k++) {
         memset(&mic_hdr[k], 0, sizeof mic_hdr[k]);
@@ -336,6 +384,53 @@ int bass_mic_read(int16_t *out, size_t n) {
     }
     LeaveCriticalSection(&mic_lock);
     return total > 0x7FFFFFFF ? 0x7FFFFFFF : (int)total;
+}
+
+/* Copies the note attacks heard since the last call (oldest first); returns how many. */
+int bass_mic_onsets(int64_t *out, size_t n) {
+    if (!mic_lock_ready) return 0;
+    EnterCriticalSection(&mic_lock);
+    size_t k = 0;
+    while (onset_r < onset_w && k < n) out[k++] = onset_us[onset_r++ % ONSETS];
+    LeaveCriticalSection(&mic_lock);
+    return (int)k;
+}
+
+/* Peak input level of the last buffer, 0..1000 (0 with the microphone off). */
+int bass_mic_level(void) {
+    return mic_running ? mic_peak : 0;
+}
+
+/* Input devices: how many, and the name of one as UTF-8 (returns its length in bytes). */
+int bass_mic_devices(void) {
+    return (int)waveInGetNumDevs();
+}
+
+int bass_mic_device_name(int32_t i, uint8_t *out, size_t n) {
+    WAVEINCAPSW caps;
+    if (n == 0 || waveInGetDevCapsW((UINT)i, &caps, sizeof caps) != MMSYSERR_NOERROR) return 0;
+    char tmp[160];
+    int len = WideCharToMultiByte(CP_UTF8, 0, caps.szPname, -1, tmp, (int)sizeof tmp, NULL, NULL);
+    if (len <= 1) return 0;
+    size_t m = (size_t)(len - 1);
+    if (m > n) {
+        m = n;
+        while (m > 0 && ((unsigned char)tmp[m] & 0xC0) == 0x80) m--;   /* keep whole characters */
+    }
+    memcpy(out, tmp, m);
+    return (int)m;
+}
+
+/* Picks the input device (-1: the Windows default). Restarts the capture if it is running. */
+int bass_mic_select(int32_t i) {
+    UINT want = i < 0 ? WAVE_MAPPER : (UINT)i;
+    if (want == mic_device) return 0;
+    mic_device = want;
+    if (mic_running) {
+        bass_mic_stop();
+        return bass_mic_start();
+    }
+    return 0;
 }
 
 /* ---- Window icon ------------------------------------------------------------------------

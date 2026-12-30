@@ -1,0 +1,116 @@
+namespace studio
+
+/// A note counts as on time within this many milliseconds of the grid.
+pub const ON_TIME_MS: i64 = 25
+
+/// Hits the calibration takes: you play one note on each click.
+pub const CAL_HITS: u64 = 8
+
+/// How far `onset_us` lands from the nearest point of a grid of `grid_us` microseconds that
+/// passes through `anchor_us`, after removing the system latency `lat_us`. Negative is early.
+pub fn deviation_us(onset_us: i64, anchor_us: i64, grid_us: i64, lat_us: i64) -> i64 {
+    if grid_us <= 0 {
+        return 0
+    }
+    let rel = onset_us - lat_us - anchor_us
+    let m = ((rel % grid_us) + grid_us) % grid_us
+    if m * 2 > grid_us { m - grid_us } else { m }
+}
+
+/// The last 16 deviations, 4 bits each, newest in the low bits: bucket b means (b - 7) x 10 ms.
+pub fn hist_push(h: u64, dev_ms: i64) -> u64 {
+    let b = std.num.clamp((dev_ms + 75) / 10, 0, 14).to_u64()
+    ((h % 1152921504606846976) << 4) | b
+}
+
+/// Deviation in ms of entry `i` (0 the newest).
+pub fn hist_at(h: u64, i: u64) -> i64 {
+    (((h >> (i * 4)) & 15).to_i64() - 7) * 10
+}
+
+/// Running statistics of the notes measured.
+@derive(Copy, Eq)
+pub struct TimeStats {
+    n: u64 = 0
+    sum_ms: i64 = 0
+    sq_ms: i64 = 0
+    on_time: u64 = 0
+    early: u64 = 0
+    late: u64 = 0
+    last_ms: i64 = 0
+    hist: u64 = 0
+}
+
+pub fn stats_add(s: TimeStats, dev_ms: i64) -> TimeStats {
+    TimeStats {
+        n: s.n + 1
+        sum_ms: s.sum_ms + dev_ms
+        sq_ms: s.sq_ms + dev_ms * dev_ms
+        on_time: s.on_time + (if dev_ms >= -ON_TIME_MS && dev_ms <= ON_TIME_MS { 1 } else { 0 })
+        early: s.early + (if dev_ms < -ON_TIME_MS { 1 } else { 0 })
+        late: s.late + (if dev_ms > ON_TIME_MS { 1 } else { 0 })
+        last_ms: dev_ms
+        hist: hist_push(s.hist, dev_ms)
+    }
+}
+
+/// Mean deviation in ms (negative: you rush).
+pub fn stats_mean(s: TimeStats) -> i64 {
+    if s.n == 0 { 0 } else { s.sum_ms / s.n.to_i64() }
+}
+
+/// Spread around the mean in ms: how steady you are, whether early or late.
+pub fn stats_spread(s: TimeStats) -> i64 {
+    if s.n < 2 {
+        return 0
+    }
+    let n = s.n.to_i64()
+    let mean = s.sum_ms.to_f32() / n.to_f32()
+    let var = s.sq_ms.to_f32() / n.to_f32() - mean * mean
+    std.f32.sqrt(std.f32.max(var, 0.0)).to_i64()
+}
+
+/// "+12 ms" / "−8 ms" / "0 ms".
+pub fn ms_text(ms: i64) -> str {
+    if ms > 0 { "+${ms} ms" } else if ms < 0 { "−${-ms} ms" } else { "0 ms" }
+}
+
+/// One line on the measured feel.
+pub fn feel_text(s: TimeStats) -> str {
+    if s.n == 0 {
+        return "Todavía no se midió ninguna nota."
+    }
+    let mean = stats_mean(s)
+    let lean = if mean < -10 { "Venís adelantado" } else if mean > 10 { "Venís atrasado" } else { "Estás centrado" }
+    "${lean}: promedio ${ms_text(mean)}, desvío ${stats_spread(s)} ms. ${s.on_time * 100 / s.n} % de ${s.n} notas a tiempo (±${ON_TIME_MS} ms)."
+}
+
+test "deviation from the grid" {
+    // A 500 ms beat (120 BPM) anchored at 1 s.
+    let anchor: i64 = 1000000
+    let beat: i64 = 500000
+    assert deviation_us(1012000, anchor, beat, 0) == 12000
+    assert deviation_us(1490000, anchor, beat, 0) == -10000
+    assert deviation_us(2010000, anchor, beat, 0) == 10000
+    // Before the anchor, and with 30 ms of latency removed.
+    assert deviation_us(980000, anchor, beat, 0) == -20000
+    assert deviation_us(1030000, anchor, beat, 30000) == 0
+    // Exactly half way counts as late by half a grid, never more.
+    let d = deviation_us(1250000, anchor, beat, 0)
+    assert d == 250000 || d == -250000
+}
+
+test "history and statistics" {
+    let h = hist_push(hist_push(0, 12), -31)
+    assert hist_at(h, 0) == -30
+    assert hist_at(h, 1) == 10
+    let big = hist_push(0, 400)
+    assert hist_at(big, 0) == 70
+    let s = stats_add(stats_add(stats_add(TimeStats {}, 10), 30), -40)
+    assert s.n == 3
+    assert s.on_time == 1 && s.late == 1 && s.early == 1
+    assert stats_mean(s) == 0
+    assert stats_spread(s) > 25
+    assert ms_text(-8) == "−8 ms"
+    assert feel_text(TimeStats {}) == "Todavía no se midió ninguna nota."
+}

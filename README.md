@@ -37,6 +37,7 @@ Y además:
 - Tablatura de todo el ejercicio debajo del mástil, en todos los modos menos Oído.
 - Batería sintetizada en Grooves, Walking y Slap: rock, funk, shuffle, bossa, reggae (one drop), disco y swing. En «Auto» sigue al estilo del groove y en Slap toca funk.
 - Metrónomo de estudio: clic en cada tiempo, solo en 2 y 4, solo en el 1, o con huecos (dos compases con clic y dos en silencio, que también callan la batería).
+- **Análisis de tiempo por micrófono** (tarjeta TIEMPO > Mi tiempo): cada nota que tocás se compara con el pulso y ves si venís adelantado o atrasado, el desvío en ms, el porcentaje de notas a tiempo (±25 ms) y las últimas 16 notas en colores. Primero calibrás tocando 8 notas con el clic, así la app descuenta la latencia de tu equipo. Podés elegir la entrada de audio (por ejemplo tu placa) y ver el nivel de entrada.
 - Compases de 4/4, 3/4, 2/4, 5/4, 6/8 y 7/8 en Escalas, con acentos en el 1 y al comienzo de cada grupo (3+2, 3+3, 2+2+3).
 - Cuenta previa, swing de corcheas o de semicorcheas, y tempo que sube solo cada dos vueltas.
 - Sonido sintetizado en tiempo real con tres timbres (cálido, brillante y con púa) y golpes de slap propios: pulgar, pop, nota muerta, hammer-on, pull-off y slide.
@@ -117,13 +118,14 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 | `progression.blood` | Progresiones y la nota de cada grado sobre cada acorde. |
 | `slap.blood` | Los 30 ejercicios de slap, sus técnicas y sus consejos. |
 | `walk.blood` | Formas de jazz, progresión propia y el generador de líneas de walking. |
+| `timing.blood` | Análisis de tiempo: desvío respecto de la grilla, estadísticas e historial. |
 | `pitch.blood` | Detección de altura (YIN) para el afinador. |
 | `tab.blood` | La tablatura en texto. |
 | `drums.blood` | Batería: sonidos sintetizados, patrones por estilo y la lógica del metrónomo de estudio. |
 | `synth.blood` | El sintetizador: notas de bajo, golpes de slap y el clic del metrónomo. |
 | `prefs.blood` | Lectura y guardado de preferencias. |
 | `main.blood` | Estado, interfaz y reproducción. |
-| `audio_win.c` | Mezclador de audio con waveOut (bajo, metrónomo y ocho voces de batería), la captura del micrófono con waveIn y el ícono de la ventana. |
+| `audio_win.c` | Mezclador de audio con waveOut (bajo, metrónomo y ocho voces de batería), la captura del micrófono con waveIn (con detección de ataques y reloj de alta precisión) y el ícono de la ventana. |
 | `tools/` | Compilación, empaquetado, el logo (`logo.ps1`) y el que incrusta el ícono en el `.exe` (`seticon.c`). |
 
 El sonido se sintetiza en Blood y el C solo mezcla y manda los buffers a la placa de sonido, en bloques de 10 ms.

@@ -26,6 +26,12 @@ extern service BassAudio {
     fn mic_start() -> i32 = "bass_mic_start"
     fn mic_stop() -> i32 = "bass_mic_stop"
     fn mic_read(mut out: [i16]) -> i32 = "bass_mic_read"
+    fn mic_onsets(mut out: [i64]) -> i32 = "bass_mic_onsets"
+    fn mic_level() -> i32 = "bass_mic_level"
+    fn mic_devices() -> i32 = "bass_mic_devices"
+    fn mic_device_name(i: i32, mut out: [u8]) -> i32 = "bass_mic_device_name"
+    fn mic_select(i: i32) -> i32 = "bass_mic_select"
+    fn clock_us() -> i64 = "bass_clock_us"
 }
 
 @derive(Copy, Eq)
@@ -71,6 +77,11 @@ pub enum Msg {
     CustomQual(u64, u64)
     MicToggle
     TunerPoll(u64)
+    TimeToggle
+    Calibrate
+    TimeReset
+    MicDevice(u64)
+    TimePoll(u64)
 }
 
 @derive(Copy)
@@ -114,6 +125,23 @@ pub struct State {
     tuner_level: u64 = 0
     tuner_miss: u64 = 0
     tuner_gen: u64 = 0
+    // Input device (NONE: the Windows default) and up to four device names, 64 UTF-8 bytes each
+    // (State copies, so no text fields); their lengths packed 7 bits each.
+    mic_dev: u64 = 99
+    dev_count: u64 = 0
+    dev_lens: u64 = 0
+    dev_buf: [u8; 256] = [0u8; 256]
+    // Timing analysis: measuring, calibration hits left and their sum, the system latency,
+    // the statistics, the last beat's time and the grid after it (microseconds), input level.
+    tim_on: bool = false
+    cal_left: u64 = 0
+    cal_sum: i64 = 0
+    lat_us: i64 = 0
+    tstats: TimeStats = TimeStats {}
+    anchor_us: i64 = 0
+    grid_us: i64 = 0
+    mic_level: u64 = 0
+    tim_gen: u64 = 0
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -904,6 +932,14 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         }
                     }
                     v.text("hint", hint, body)
+                    if s.dev_count > 0 {
+                        v.row("r_input", ui.Box { gap: 12.0, align: .Start }) { mut v =>
+                            v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Entrada", muted) }
+                            v.col("sc", ui.Box { gap: 6.0 }) { mut v =>
+                                segs_wrap(mut v, "dev", device_labels(s), if s.mic_dev == NONE { 0 } else { s.mic_dev + 1 }, look, 64) { i => Msg.MicDevice(i) }
+                            }
+                        }
+                    }
                     v.row("strings", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                         label(mut v, "Cuerdas", muted)
                         for k in 0..string_count(s.inst) {
@@ -1018,6 +1054,64 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         label(mut v, "", muted)
                         v.text("tip", time_tip(s), small)
                     }
+                    v.row("r_input", ui.Box { gap: 12.0, align: .Start }) { mut v =>
+                        v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Entrada", muted) }
+                        if s.dev_count > 0 {
+                            v.col("sc", ui.Box { gap: 6.0 }) { mut v =>
+                                segs_wrap(mut v, "dev", device_labels(s), if s.mic_dev == NONE { 0 } else { s.mic_dev + 1 }, look, 64) { i => Msg.MicDevice(i) }
+                            }
+                        } else {
+                            v.col("sc", ui.Box { pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Las entradas aparecen al activar el micrófono (Medir o Calibrar).", small) }
+                        }
+                    }
+                    v.row("r_me", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        label(mut v, "Mi tiempo", muted)
+                        v.button_styled("measure", if s.tim_on { "Dejar de medir" } else { "Medir" }, if s.tim_on { btn_on } else { btn_quiet }, Msg.TimeToggle)
+                        v.button_styled("cal", if s.cal_left > 0 { "Calibrando…" } else { "Calibrar" }, btn_quiet, Msg.Calibrate)
+                        if s.tstats.n > 0 {
+                            v.button_styled("reset", "Reiniciar", btn_quiet, Msg.TimeReset)
+                        }
+                        v.text("lat", if s.lat_us == 0 { "Sin calibrar" } else { "Latencia calibrada: ${s.lat_us / 1000} ms" }, small)
+                    }
+                    if s.tim_on || s.tstats.n > 0 {
+                        let status = if s.mic_failed {
+                            "No se pudo abrir el micrófono: revisá en Windows Configuración > Privacidad y seguridad > Micrófono."
+                        } else if s.cal_left > 0 {
+                            "Calibrando: tocá una nota corta justo con cada clic. Faltan ${s.cal_left}."
+                        } else if !s.playing && s.tstats.n == 0 {
+                            "Tocá «Tocar» y empezá: cada nota se compara con el pulso${if s.mode == MODE_GROOVE || s.mode == MODE_SLAP { " (en semicorcheas)" } else { "" }}."
+                        } else {
+                            feel_text(s.tstats)
+                        }
+                        v.row("r_status", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                            label(mut v, "", muted)
+                            v.text("t", status, body)
+                        }
+                        let shown = std.num.min(s.tstats.n, 16)
+                        if shown > 0 {
+                            v.row("r_hist", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                                label(mut v, "Últimas", muted)
+                                for k in 0..shown {
+                                    // Oldest first, so the newest note lands on the right.
+                                    let ms = hist_at(s.tstats.hist, shown - 1 - k)
+                                    let st = if ms >= -ON_TIME_MS && ms <= ON_TIME_MS { strip_now } else if ms < 0 { strip_hit } else { strip_pop }
+                                    v.col("h${k}", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+                                        v.text("t", if ms > 0 { "+${ms}" } else { "${ms}" }, strip_dark)
+                                    }
+                                }
+                            }
+                            v.row("r_hist_key", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+                                label(mut v, "", muted)
+                                chip(mut v, "a", sw_play, "a tiempo (±${ON_TIME_MS} ms)", small)
+                                chip(mut v, "b", sw_root, "adelantada", small)
+                                chip(mut v, "c", sw_pop, "atrasada", small)
+                            }
+                        }
+                        v.row("r_phones", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                            label(mut v, "", muted)
+                            v.text("t", "Usá auriculares o la entrada de una placa de audio: si el micrófono oye los parlantes, también mide el sonido de la app.", small)
+                        }
+                    }
                 }
             }
             if s.prefs_failed {
@@ -1067,6 +1161,9 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     "${notes.len()} notas"
                 }
                 v.col("progress", ui.Box { w: .Fixed { pt: 200.0 } }) { mut v => v.text("t", progress, muted) }
+                if s.tim_on {
+                    level_meter(mut v, s.mic_level, meter_off, meter_ok, meter_bad)
+                }
                 v.space()
                 v.button_styled("clk", "Metrónomo", if s.click { btn_on } else { btn_quiet }, Msg.ToggleClick)
                 v.button_styled("count", "Cuenta previa", if s.count_in { btn_on } else { btn_quiet }, Msg.ToggleCountIn)
@@ -1085,6 +1182,16 @@ fn play_pcm(s: State, pcm: [i16]) needs { BassAudio } {
 fn play_click(s: State, accent: bool) needs { BassAudio } {
     if s.sound {
         let _ = BassAudio.click(click_tick(accent))
+    }
+}
+
+/// Input level: a 100 pt track filled to the peak, red near clipping.
+fn level_meter(mut v: ui.View<Msg>, level: u64, track: ui.StyleId, fill: ui.StyleId, hot: ui.StyleId) {
+    let w = std.num.min(level, 1000).to_f32() / 10.0
+    v.row("level", ui.Box { w: .Fixed { pt: 100.0 }, h: .Fixed { pt: 8.0 }, style: track }) { mut v =>
+        if w >= 1.0 {
+            v.col("fill", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 8.0 }, style: if level > 900 { hot } else { fill } }) { mut _v => }
+        }
     }
 }
 
@@ -1186,6 +1293,85 @@ fn ask(mut s: State, mut cmds: ui.Cmds<Msg>) needs { BassAudio } {
 /// How often the tuner looks at the microphone.
 const TUNER_POLL: std.time.Duration = std.time.Duration { ns: 80000000 }
 
+/// How often the timing analysis collects the attacks heard.
+const TIME_POLL: std.time.Duration = std.time.Duration { ns: 50000000 }
+
+fn onset_buf() -> Vec<i64> {
+    let b: Vec<i64> = Vec.with_capacity(32)
+    for _ in 0..32u64 {
+        b.push(0)
+    }
+    b
+}
+
+/// Opens the microphone if it is not open, and reads the device names once. False if refused.
+fn mic_need(mut s: State) -> bool needs { BassAudio } {
+    if s.dev_count == 0 {
+        load_devices(mut s)
+    }
+    if s.mic_on {
+        return true
+    }
+    let _ = BassAudio.mic_select(if s.mic_dev == NONE { -1 } else { s.mic_dev.to_i32() })
+    if BassAudio.mic_start() == 0 {
+        s.mic_on = true
+        s.mic_failed = false
+        true
+    } else {
+        s.mic_failed = true
+        false
+    }
+}
+
+fn load_devices(mut s: State) needs { BassAudio } {
+    let n = std.num.min(BassAudio.mic_devices().to_u64(), 4)
+    s.dev_lens = 0
+    for i in 0..n {
+        let b: Vec<u8> = Vec.with_capacity(64)
+        for _ in 0..64u64 {
+            b.push(0)
+        }
+        let len = std.num.min(BassAudio.mic_device_name(i.to_i32(), mut b).to_u64(), 64)
+        for k in 0..len {
+            s.dev_buf[i * 64 + k] = b[k]
+        }
+        s.dev_lens = s.dev_lens | (len << (i * 7))
+    }
+    s.dev_count = n
+}
+
+/// "Predeterminada" and the device names, for the input selector.
+fn device_labels(s: State) -> Vec<str> {
+    let out: Vec<str> = ["Predeterminada"]
+    for i in 0..s.dev_count {
+        let len = (s.dev_lens >> (i * 7)) & 127
+        let bytes: Vec<u8> = []
+        for k in 0..len {
+            bytes.push(s.dev_buf[i * 64 + k])
+        }
+        let name = try { std.text.from_utf8(bytes)? } catch { std.Malformed { .. } => "Entrada ${i + 1}" }
+        out.push(if name.len() == 0 { "Entrada ${i + 1}" } else { name })
+    }
+    out
+}
+
+/// The grid notes are measured against: sixteenths in grooves and slap, beats elsewhere.
+fn grid_of(s: State) -> i64 {
+    let b = beat(s.bpm).ns / 1000
+    if s.mode == MODE_GROOVE || s.mode == MODE_SLAP { b / 4 } else { b }
+}
+
+/// Stamps the time of a beat (count-in clicks included) for the timing analysis.
+fn mark_beat(mut s: State) needs { BassAudio } {
+    if !s.tim_on || !s.playing {
+        return
+    }
+    let on_beat = if s.counting > 0 { s.counting % 4 == 0 } else if rhythmic(s) { s.step % 4 == 0 } else { true }
+    if on_beat {
+        s.anchor_us = BassAudio.clock_us()
+        s.grid_us = grid_of(s)
+    }
+}
 fn mic_off(mut s: State) needs { BassAudio } {
     s.mic_on = false
     s.tuner_gen += 1
@@ -1193,6 +1379,26 @@ fn mic_off(mut s: State) needs { BassAudio } {
     let _ = BassAudio.mic_stop()
 }
 
+/// Starts the transport: count-in (if on) and the first tick.
+fn start_playing(mut s: State, mut cmds: ui.Cmds<Msg>) needs { BassAudio } {
+    s.beat_gen += 1
+    s.step = 0
+    s.loops = 0
+    s.ticks = 0
+    s.playing = true
+    if style_of(s) != NONE {
+        load_drums()
+    }
+    if s.count_in {
+        s.counting = STEPS
+        play_click(s, true)
+    } else {
+        s.counting = 0
+        sound_step(s)
+    }
+    mark_beat(mut s)
+    cmds.after(tick_len(s), Msg.Tick(s.beat_gen))
+}
 fn stop_playing(mut s: State) needs { BassAudio } {
     s.playing = false
     s.counting = 0
@@ -1228,6 +1434,8 @@ fn prefs_of(s: State) -> Prefs {
         walk_prog: s.walk_prog
         walk_style: s.walk_style
         custom: s.custom
+        mic_dev: s.mic_dev
+        lat_ms: s.lat_us / 1000
     }
 }
 
@@ -1259,6 +1467,8 @@ fn state_from(p: Prefs, seed: u64) -> State {
         walk_prog: p.walk_prog
         walk_style: p.walk_style
         custom: p.custom
+        mic_dev: p.mic_dev
+        lat_us: p.lat_ms * 1000
         seed: seed
     }
 }
@@ -1313,7 +1523,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             if s.playing {
                 stop_playing(mut s)
             }
-            if s.mic_on && i != MODE_TUNER {
+            if s.mic_on && i != MODE_TUNER && !s.tim_on {
                 mic_off(mut s)
             }
             s.mode = i
@@ -1406,16 +1616,73 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         }
         .Meter(i) => s.meter = i
         .MicToggle => {
-            if s.mic_on {
+            if s.mic_on && !s.tim_on {
                 mic_off(mut s)
-            } else if BassAudio.mic_start() == 0 {
-                s.mic_on = true
-                s.mic_failed = false
+            } else if mic_need(mut s) {
                 s.tuner_hz = 0
                 s.tuner_gen += 1
                 cmds.after(TUNER_POLL, Msg.TunerPoll(s.tuner_gen))
-            } else {
-                s.mic_failed = true
+            }
+        }
+        .TimeToggle => {
+            if s.tim_on {
+                s.tim_on = false
+                s.cal_left = 0
+                s.tim_gen += 1
+                if s.mode != MODE_TUNER {
+                    mic_off(mut s)
+                }
+            } else if mic_need(mut s) {
+                s.tim_on = true
+                s.tim_gen += 1
+                let drain = onset_buf()
+                let _ = BassAudio.mic_onsets(mut drain)
+                cmds.after(TIME_POLL, Msg.TimePoll(s.tim_gen))
+            }
+        }
+        .Calibrate => {
+            if !s.tim_on && mic_need(mut s) {
+                s.tim_on = true
+                s.tim_gen += 1
+                cmds.after(TIME_POLL, Msg.TimePoll(s.tim_gen))
+            }
+            if s.tim_on {
+                s.cal_left = CAL_HITS
+                s.cal_sum = 0
+                s.click = true
+                let drain = onset_buf()
+                let _ = BassAudio.mic_onsets(mut drain)
+                if !s.playing && s.mode != MODE_EAR && s.mode != MODE_TUNER {
+                    start_playing(mut s, mut cmds)
+                }
+            }
+        }
+        .TimeReset => s.tstats = TimeStats {}
+        .MicDevice(i) => {
+            s.mic_dev = if i == 0 { NONE } else { i - 1 }
+            let _ = BassAudio.mic_select(if s.mic_dev == NONE { -1 } else { s.mic_dev.to_i32() })
+        }
+        .TimePoll(g) => {
+            if s.tim_on && g == s.tim_gen {
+                s.mic_level = BassAudio.mic_level().to_u64()
+                let buf = onset_buf()
+                let n = BassAudio.mic_onsets(mut buf).to_u64()
+                if s.playing && s.counting == 0 && s.anchor_us > 0 {
+                    for k in 0..n {
+                        if s.cal_left > 0 {
+                            // Calibration: against the beat, with no latency removed.
+                            s.cal_sum += deviation_us(buf[k], s.anchor_us, beat(s.bpm).ns / 1000, 0)
+                            s.cal_left -= 1
+                            if s.cal_left == 0 {
+                                s.lat_us = s.cal_sum / CAL_HITS.to_i64()
+                                s.tstats = TimeStats {}
+                            }
+                        } else {
+                            s.tstats = stats_add(s.tstats, deviation_us(buf[k], s.anchor_us, s.grid_us, s.lat_us) / 1000)
+                        }
+                    }
+                }
+                cmds.after(TIME_POLL, Msg.TimePoll(g))
             }
         }
         .TunerPoll(g) => {
@@ -1471,23 +1738,8 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         .Play => {
             if s.playing {
                 stop_playing(mut s)
-            } else if s.mode != MODE_EAR {
-                s.beat_gen += 1
-                s.step = 0
-                s.loops = 0
-                s.ticks = 0
-                s.playing = true
-                if style_of(s) != NONE {
-                    load_drums()
-                }
-                if s.count_in {
-                    s.counting = STEPS
-                    play_click(s, true)
-                } else {
-                    s.counting = 0
-                    sound_step(s)
-                }
-                cmds.after(tick_len(s), Msg.Tick(s.beat_gen))
+            } else if s.mode != MODE_EAR && s.mode != MODE_TUNER {
+                start_playing(mut s, mut cmds)
             }
         }
         .Tick(g) => {
@@ -1512,6 +1764,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                     s.ticks += 1
                     sound_step(s)
                 }
+                mark_beat(mut s)
                 cmds.after(tick_len(s), Msg.Tick(g))
             }
         }
