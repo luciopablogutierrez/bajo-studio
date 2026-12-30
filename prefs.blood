@@ -27,7 +27,7 @@ pub struct Prefs {
     click_mode: u64 = 0
     meter: u64 = 0
     walk_prog: u64 = 0
-    walk_style: u64 = 3
+    walk_style: u64 = 5
     custom: u64 = 0x24111500
 }
 
@@ -58,7 +58,7 @@ pub fn sanitize(p: Prefs) -> Prefs {
         click_mode: if p.click_mode < CLICK_MODES.len() { p.click_mode } else { 0 }
         meter: if p.meter < METER_NAMES.len() { p.meter } else { 0 }
         walk_prog: if p.walk_prog < WALK_PROGS.len() { p.walk_prog } else { 0 }
-        walk_style: if p.walk_style < WALK_STYLES.len() { p.walk_style } else { 3 }
+        walk_style: if p.walk_style < WALK_STYLES.len() { p.walk_style } else { 5 }
         custom: p.custom % 4294967296
     }
 }

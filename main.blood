@@ -104,7 +104,7 @@ pub struct State {
     meter: u64 = 0
     // Walking: form (WALK_PROGS), style (WALK_STYLES) and the custom progression, packed.
     walk_prog: u64 = 0
-    walk_style: u64 = 3
+    walk_style: u64 = 5
     custom: u64 = 0x24111500
     // Tuner: listening, the device refused, last pitch heard (Hz x 100, 0 none), input level
     // (RMS x 1000), polls since the last pitch, and a generation for the poll timer.
@@ -718,7 +718,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             chip(mut v, "x", sw_mute, "x nota muerta · M mano izquierda", small)
                         }
                     } else {
-                        v.text("strip_legend", if walk { "Grados del acorde (1 tónica, b3 o 3 tercera, 5 quinta, b7 o 7 séptima); cr es una nota cromática que lleva al acorde siguiente." } else { "Los números son grados del acorde: 1 tónica, 3 tercera, 5 quinta, 7 séptima, 8 octava." }, small)
+                        v.text("strip_legend", if walk { "Grados del acorde (1 tónica, b3 o 3 tercera, 5 quinta, b7 o 7 séptima); cr, dom y esc llevan al acorde siguiente: por semitono, desde su quinta o desde la escala." } else { "Los números son grados del acorde: 1 tónica, 3 tercera, 5 quinta, 7 séptima, 8 octava." }, small)
                     }
                 }
             }

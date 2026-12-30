@@ -24,7 +24,7 @@ Bajo Studio muestra el mástil completo, hasta el traste 15, y marca qué tocar 
 |---|---|
 | **Escalas** | 58 escalas en 8 familias y 5 posiciones por escala. Las recorrés subiendo, bajando, de ida y vuelta, en una octava o en arpegio. Podés ver los nombres de las notas, los grados o los dedos sugeridos. |
 | **Grooves** | Rock, soul, funk, blues y reggae en semicorcheas, sobre seis progresiones: un acorde, blues de 12 compases, I–IV–V, I–V–vi–IV, ii–V–I e i–bIII–iv–V. El mástil resalta la forma de la mano en cada acorde. |
-| **Walking** | Walking bass sobre formas de jazz: ii–V–I, ii–V–i menor, blues de jazz, rhythm changes, Autumn Leaves, I–vi–ii–V y una progresión propia de 4 compases que armás eligiendo grado y tipo de acorde. La línea puede ir en 2, en arpegio, por escala, cromática (con una nota de aproximación al acorde siguiente) o con notas guía (3.ª y 7.ª). La acompaña una batería de swing. |
+| **Walking** | Walking bass sobre formas de jazz: ii–V–I, ii–V–i menor, blues de jazz, rhythm changes, Autumn Leaves, I–vi–ii–V y una progresión propia de 4 compases que armás eligiendo grado y tipo de acorde. La línea puede ir en 2, en arpegio, por escala (bajando o subiendo para llegar a un paso del acorde siguiente), cromática, con notas guía (3.ª y 7.ª) o **mixta**: el 1 cae en el acorde y el 4 lo anticipa, con un tipo de aproximación distinto en cada compás (cromática, desde la quinta del acorde que viene, desde la escala, doble cromática o rodeo), y los acordes que se repiten se atacan por la 3.ª. La acompaña una batería de swing. |
 | **Slap** | 30 ejercicios en dos niveles: fundamentos (pulgar, octavas, ghost notes), técnicas (ligados, slides, doble pulgar, mano izquierda) y estilos (funk, disco). La grilla tiene un color por técnica. |
 | **Afinador** | Escucha el micrófono (o la entrada de tu placa de audio) y muestra la nota, la desviación en cents con una aguja de −50 a +50, la cuerda más cercana y si tenés que subirla o bajarla. Llega hasta el B grave de un 5 cuerdas. Tocando una cuerda en la lista escuchás su nota de referencia. |
 | **Oído** | Suena la tónica y después una nota de la escala dentro de la posición. La buscás en el mástil y la app lleva el registro de tus últimas 10 respuestas. |
@@ -60,7 +60,7 @@ Y además:
 <td align="center">Slap</td>
 </tr>
 <tr>
-<td><img src="assets/screenshots/walking.png" alt="Modo Walking con un ii–V–I cromático y su tablatura" width="400"></td>
+<td><img src="assets/screenshots/walking.png" alt="Modo Walking con un blues de jazz en F en línea mixta y su tablatura" width="400"></td>
 <td><img src="assets/screenshots/afinador.png" alt="Afinador con la aguja en cents y las cuerdas del bajo" width="400"></td>
 </tr>
 <tr>

@@ -6,19 +6,21 @@ pub const WALK_CUSTOM: u64 = 6
 
 /// How the line walks: half notes, chord arpeggio, scale steps, chord tones with a chromatic
 /// approach into the next chord, or guide tones (thirds and sevenths) on the strong beats.
-pub const WALK_STYLES: [str; 5] = ["En 2", "Arpegio", "Escala", "Cromático", "Notas guía"]
+pub const WALK_STYLES: [str; 6] = ["En 2", "Arpegio", "Escala", "Cromático", "Notas guía", "Mixto"]
 pub const WALK_TWO: u64 = 0
 pub const WALK_ARP: u64 = 1
 pub const WALK_SCALE: u64 = 2
 pub const WALK_CHROM: u64 = 3
 pub const WALK_GUIDE: u64 = 4
+pub const WALK_MIXED: u64 = 5
 
-pub const WALK_TIPS: [str; 5] = [
+pub const WALK_TIPS: [str; 6] = [
     "Blanca en el 1 (tónica) y en el 3 (quinta): la base del «two-feel» antes de caminar en negras.",
     "Tónica, tercera, quinta y séptima en cada acorde: aprendé la forma de cada arpegio en el mástil.",
-    "Tónica, segunda, tercera y quinta: caminá por la escala del acorde sin perder la tónica en el 1.",
+    "Por la escala del acorde, subiendo o bajando para que el último tiempo quede a un paso del acorde que viene.",
     "Notas del acorde y, en el último tiempo, una nota a un semitono de la tónica que viene: así suena un walking.",
     "Solo terceras y séptimas, siempre la más cercana: escuchá cómo una lleva a la otra en cada cambio.",
+    "Un walking completo: el 1 cae en el acorde y el 4 lo anticipa. Cromática (cr), quinta del acorde que viene (dom), nota vecina de la escala (esc), doble cromática y rodeo, una distinta en cada compás.",
 ]
 
 /// Custom progression: degrees and qualities a bar can take.
@@ -143,6 +145,8 @@ pub fn walk_next_chord(prog: u64, custom: u64, beat: u64) -> Chord {
 /// 3 seventh, 4 octave), ROLE_SECOND for the scale's second, ROLE_APPROACH for a chromatic approach.
 pub const ROLE_SECOND: u64 = 8
 pub const ROLE_APPROACH: u64 = 9
+pub const ROLE_DOMINANT: u64 = 10
+pub const ROLE_SCALE_APP: u64 = 11
 
 @derive(Copy, Eq)
 pub struct WalkNote {
@@ -151,6 +155,8 @@ pub struct WalkNote {
     pos: NotePos
     role: u64
     chord: Chord
+    // For scale steps: semitones above the chord root.
+    iv: u64
 }
 
 /// The rhythm of a bar: half notes for "En 2" and guide tones, quarter notes otherwise.
@@ -213,7 +219,99 @@ priv fn second_of(scale: u64) -> u64 {
 }
 
 priv fn wnote(at: u64, len: u64, pos: NotePos, role: u64, c: Chord) -> WalkNote {
-    WalkNote { at: at, len: len, pos: pos, role: role, chord: c }
+    WalkNote { at: at, len: len, pos: pos, role: role, chord: c, iv: 0 }
+}
+
+/// A scale step (ROLE_SECOND) with its interval above the chord root, for its label.
+priv fn wstep(at: u64, pos: NotePos, c: Chord, iv: u64) -> WalkNote {
+    WalkNote { at: at, len: 4, pos: pos, role: ROLE_SECOND, chord: c, iv: iv }
+}
+
+priv fn dist(a: u64, b: u64) -> u64 {
+    if a > b { a - b } else { b - a }
+}
+
+/// True when `midi` belongs to the scale of a chord whose root has pitch class `root_pc`.
+priv fn in_chord_scale(scale: u64, root_pc: u64, midi: u64) -> bool {
+    ((scale_mask(scale) >> ((midi + 12 - root_pc) % 12)) & 1) == 1
+}
+
+/// The next note of the chord's scale above (or below) `m`.
+priv fn scale_next(scale: u64, root_pc: u64, m: u64, up: bool) -> u64 {
+    for k in 1..4u64 {
+        let x = if up { m + k } else { m - k }
+        if in_chord_scale(scale, root_pc, x) {
+            return x
+        }
+    }
+    if up { m + 2 } else { m - 2 }
+}
+
+/// Approach kinds, after Friedland's method: a semitone from the side the line is on, the
+/// target's fifth, the target's neighbour in the current chord's scale, two semitones in a row,
+/// or an enclosure (one note on each side of the target).
+pub const AP_CHROM: u64 = 0
+pub const AP_DOM: u64 = 1
+pub const AP_SCALE: u64 = 2
+pub const AP_DOUBLE: u64 = 3
+pub const AP_ENCLOSE: u64 = 4
+
+/// The rotation of approaches over the chords of the "Mixto" line, so no two bars in a row
+/// approach the same way.
+priv fn mixed_kind(i: u64, beats: u64) -> u64 {
+    if beats == 2 {
+        [AP_CHROM, AP_DOM, AP_SCALE][i % 3]
+    } else {
+        [AP_CHROM, AP_DOM, AP_ENCLOSE, AP_SCALE, AP_DOUBLE][i % 5]
+    }
+}
+
+/// Keeps a note inside the neck by moving it an octave.
+priv fn in_range(inst: u64, m: u64) -> u64 {
+    if m < lowest(inst) { m + 12 } else if m > highest(inst) { m - 12 } else { m }
+}
+
+/// A one-note approach to `target` coming from `prev`: (note, role).
+priv fn approach_one(inst: u64, kind: u64, target: u64, prev: u64, c: Chord, croot_pc: u64) -> u64 {
+    let from_above = prev > target
+    if kind == AP_DOM {
+        // The fifth of the target, above or below, whichever is nearer.
+        let up = target + 7
+        let down = if target >= 5 { target - 5 } else { target + 7 }
+        let pick = if dist(up, prev) <= dist(down, prev) { up } else { down }
+        return in_range(inst, if pick == prev { if pick == up { down } else { up } } else { pick })
+    }
+    if kind == AP_SCALE {
+        let s = scale_next(c.scale, croot_pc, target, from_above)
+        let other = scale_next(c.scale, croot_pc, target, !from_above)
+        return in_range(inst, if s == prev || s == target { other } else { s })
+    }
+    // Chromatic.
+    let ch = if from_above || target <= lowest(inst) { target + 1 } else { target - 1 }
+    if ch == prev { in_range(inst, if ch > target { target - 1 } else { target + 1 }) } else { ch }
+}
+
+priv fn approach_role(kind: u64) -> u64 {
+    if kind == AP_DOM { ROLE_DOMINANT } else if kind == AP_SCALE { ROLE_SCALE_APP } else { ROLE_APPROACH }
+}
+
+/// Three scale steps from `from` that end one step (1 or 2 semitones) from `target`, walking
+/// toward it first; empty when neither direction lands.
+priv fn scale_walk(c: Chord, croot_pc: u64, from: u64, target: u64) -> Vec<u64> {
+    for pass in 0..2u64 {
+        let up = (target > from) == (pass == 0)
+        let out: Vec<u64> = []
+        let m = from
+        for _ in 0..3u64 {
+            m = scale_next(c.scale, croot_pc, m, up)
+            out.push(m)
+        }
+        let d = dist(m, target)
+        if d >= 1 && d <= 2 {
+            return out
+        }
+    }
+    []
 }
 
 /// The whole walking line of a form, bar after bar: chord roots stay near the key's root on the
@@ -221,16 +319,31 @@ priv fn wnote(at: u64, len: u64, pos: NotePos, role: u64, c: Chord) -> WalkNote 
 pub fn walk_line(key_root: u64, prog: u64, custom: u64, inst: u64, start: u64, style: u64) -> Vec<WalkNote> {
     let spans = walk_spans(prog, custom)
     let near = root_fret(key_root, inst, start)
+    let count = spans.len()
+    // Where each chord's beat 1 lands: its root; in "Mixto", a chord that repeats the one before
+    // it is entered on its third instead (Friedland: other chord tones as targets).
+    let targets: Vec<NotePos> = []
+    for i in 0..count {
+        let c = spans[i].chord
+        let a = chord_anchor(chord_root(key_root, c), inst, start, near)
+        let repeat = style == WALK_MIXED && i > 0 && spans[i - 1].chord == c
+        if repeat {
+            targets.push(place_near(inst, in_range(inst, a.midi + chord_third(c.scale)), a.fret))
+        } else {
+            targets.push(a)
+        }
+    }
     let out: Vec<WalkNote> = []
     let beat: u64 = 0
     let prev: u64 = 0
-    for i in 0..spans.len() {
+    for i in 0..count {
         let c = spans[i].chord
         let len = spans[i].beats
-        let a = chord_anchor(chord_root(key_root, c), inst, start, near)
+        let croot = chord_root(key_root, c)
+        let a = chord_anchor(croot, inst, start, near)
         let lo = if a.fret == 0 { 0 } else { a.fret - 1 }
-        let nxt = spans[(i + 1) % spans.len()].chord
-        let na = chord_anchor(chord_root(key_root, nxt), inst, start, near)
+        let tgt = targets[(i + 1) % count]
+        let target = tgt.midi
         let third = a.midi + chord_third(c.scale)
         let f = chord_fifth(c.scale)
         let fifth = a.midi + (if f == 0 { 7 } else { f })
@@ -247,9 +360,7 @@ pub fn walk_line(key_root: u64, prog: u64, custom: u64, inst: u64, start: u64, s
             let from = if prev == 0 { third } else { prev }
             let t = nearest_octave(inst, third, from)
             let sv = nearest_octave(inst, seventh, from)
-            let dt = if t > from { t - from } else { from - t }
-            let ds = if sv > from { sv - from } else { from - sv }
-            let first_third = dt <= ds
+            let first_third = dist(t, from) <= dist(sv, from)
             let g1 = if first_third { t } else { sv }
             out.push(wnote(at, 8, place_near(inst, g1, a.fret), if first_third { 1 } else { 3 }, c))
             prev = g1
@@ -257,6 +368,71 @@ pub fn walk_line(key_root: u64, prog: u64, custom: u64, inst: u64, start: u64, s
                 let g2 = if first_third { nearest_octave(inst, seventh, g1) } else { nearest_octave(inst, third, g1) }
                 out.push(wnote(at + 8, 8, place_near(inst, g2, a.fret), if first_third { 3 } else { 1 }, c))
                 prev = g2
+            }
+        } else if style == WALK_MIXED {
+            let b1 = targets[i]
+            let b1_role: u64 = if b1.midi == a.midi { 0 } else { 1 }
+            out.push(wnote(at, 4, b1, b1_role, c))
+            let kind = mixed_kind(i, len)
+            if len == 2 {
+                let ap = approach_one(inst, kind, target, b1.midi, c, croot)
+                out.push(wnote(at + 4, 4, place_near(inst, ap, tgt.fret), approach_role(kind), c))
+            } else {
+                // Beat 2: a chord tone the beat-1 note is not (the fifth after a root, else the fifth's octave partner).
+                let b2 = if b1_role == 0 { if i % 2 == 0 { third } else { fifth } } else { fifth }
+                let b2_role: u64 = if b2 == third { 1 } else { 2 }
+                let walked = if kind == AP_SCALE { scale_walk(c, croot, b1.midi, target) } else { [] }
+                if walked.len() == 3 {
+                    // Scalewise into the next chord.
+                    for k in 0..3u64 {
+                        let m = walked[k]
+                        out.push(wstep(at + 4 + k * 4, place_near(inst, m, a.fret), c, (m + 12 - croot) % 12))
+                    }
+                } else if kind == AP_DOUBLE || kind == AP_ENCLOSE {
+                    out.push(wnote(at + 4, 4, place(inst, a.string, lo, b2), b2_role, c))
+                    let below = b2 < target
+                    let p3: u64 = 0
+                    let p4: u64 = 0
+                    let r3 = ROLE_APPROACH
+                    let r4 = ROLE_APPROACH
+                    if kind == AP_DOUBLE {
+                        p3 = if below { target - 2 } else { target + 2 }
+                        p4 = if below { target - 1 } else { target + 1 }
+                    } else {
+                        // Enclosure: one side, then the other; five pairings in turn.
+                        let up_scale = scale_next(c.scale, croot, target, true)
+                        let down_scale = scale_next(c.scale, croot, target, false)
+                        let pair = (i / 5) % 5
+                        if pair == 0 {
+                            p3 = target - 1
+                            p4 = up_scale
+                            r4 = ROLE_SCALE_APP
+                        } else if pair == 1 {
+                            p3 = up_scale
+                            r3 = ROLE_SCALE_APP
+                            p4 = target - 1
+                        } else if pair == 2 {
+                            p3 = down_scale
+                            r3 = ROLE_SCALE_APP
+                            p4 = target + 1
+                        } else if pair == 3 {
+                            p3 = target - 1
+                            p4 = target + 1
+                        } else {
+                            p3 = target + 1
+                            p4 = target - 1
+                        }
+                    }
+                    out.push(wnote(at + 8, 4, place_near(inst, in_range(inst, p3), tgt.fret), r3, c))
+                    out.push(wnote(at + 12, 4, place_near(inst, in_range(inst, p4), tgt.fret), r4, c))
+                } else {
+                    let b3 = if b2 == third { fifth } else { if s7 == 0 { a.midi + 12 } else { seventh } }
+                    let b3_role: u64 = if b3 == fifth { 2 } else if s7 == 0 { 4 } else { 3 }
+                    out.push(wnote(at + 4, 4, place(inst, a.string, lo, b2), b2_role, c))
+                    out.push(wnote(at + 8, 4, place(inst, a.string, lo, b3), b3_role, c))
+                    let ap = approach_one(inst, kind, target, b3, c, croot)
+                    out.push(wnote(at + 12, 4, place_near(inst, ap, tgt.fret), approach_role(kind), c))
+                }
             }
         } else {
             out.push(wnote(at, 4, a, 0, c))
@@ -267,10 +443,22 @@ pub fn walk_line(key_root: u64, prog: u64, custom: u64, inst: u64, start: u64, s
                     out.push(wnote(at + 12, 4, place(inst, a.string, lo, seventh), if s7 == 0 { 4 } else { 3 }, c))
                 }
             } else if style == WALK_SCALE {
-                out.push(wnote(at + 4, 4, place(inst, a.string, lo, a.midi + second_of(c.scale)), ROLE_SECOND, c))
-                if len == 4 {
-                    out.push(wnote(at + 8, 4, place(inst, a.string, lo, third), 1, c))
-                    out.push(wnote(at + 12, 4, place(inst, a.string, lo, fifth), 2, c))
+                // Up or down the chord's scale, timed to arrive a step from the next chord;
+                // otherwise 1-2-3 and a chromatic approach.
+                let walked = if len == 4 { scale_walk(c, croot, a.midi, target) } else { [] }
+                if walked.len() == 3 {
+                    for k in 0..3u64 {
+                        let m = walked[k]
+                        out.push(wstep(at + 4 + k * 4, place_near(inst, m, a.fret), c, (m + 12 - croot) % 12))
+                    }
+                } else {
+                    let two = a.midi + second_of(c.scale)
+                    out.push(wstep(at + 4, place(inst, a.string, lo, two), c, second_of(c.scale)))
+                    if len == 4 {
+                        out.push(wnote(at + 8, 4, place(inst, a.string, lo, third), 1, c))
+                        let ap = approach_one(inst, AP_CHROM, target, third, c, croot)
+                        out.push(wnote(at + 12, 4, place_near(inst, ap, tgt.fret), ROLE_APPROACH, c))
+                    }
                 }
             } else {
                 // Chromatic: chord tones, then a semitone into the next root from the side the line is on.
@@ -281,22 +469,25 @@ pub fn walk_line(key_root: u64, prog: u64, custom: u64, inst: u64, start: u64, s
                 } else {
                     a.midi
                 }
-                let target = na.midi
                 let ap = if last > target { target + 1 } else if target > lowest(inst) { target - 1 } else { target + 1 }
-                out.push(wnote(at + (len - 1) * 4, 4, place_near(inst, ap, na.fret), ROLE_APPROACH, c))
+                out.push(wnote(at + (len - 1) * 4, 4, place_near(inst, ap, tgt.fret), ROLE_APPROACH, c))
             }
         }
         beat += len
     }
     out
 }
-
-/// Label of a note in the rhythm strip and the tab: "1", "b3", "5", "b7", "2", or "cr".
+/// Label of a note in the rhythm strip: a degree ("1", "b3", "5", "b7", "2"...), or the kind of
+/// approach: "cr" chromatic, "dom" the next chord's fifth, "esc" its neighbour in the scale.
 pub fn walk_label(n: WalkNote) -> str {
     if n.role == ROLE_APPROACH {
         "cr"
+    } else if n.role == ROLE_DOMINANT {
+        "dom"
+    } else if n.role == ROLE_SCALE_APP {
+        "esc"
     } else if n.role == ROLE_SECOND {
-        degree_name(n.chord.scale, second_of(n.chord.scale))
+        degree_name(n.chord.scale, n.iv)
     } else {
         degree_label(n.chord.scale, n.role)
     }
@@ -380,5 +571,50 @@ test "guide tones move by small steps" {
         // A change of chord moves by a step or so; inside a chord, 3 to 7 is at most a fifth.
         assert d <= 7
         assert line[i].role == 1 || line[i].role == 3
+    }
+}
+
+test "the mixed line approaches every chord in turn" {
+    // Jazz blues in F from the E string: every approach leads into the next note, and the line
+    // uses at least three kinds of approach.
+    for p in 0..WALK_PROGS.len() {
+        let line = walk_line(5, p, CUSTOM_DEFAULT, 0, 0, WALK_MIXED)
+        assert line.len() == walk_bars(p, CUSTOM_DEFAULT) * 4
+        for i in 0..line.len() {
+            let n = line[i]
+            let next = line[(i + 1) % line.len()]
+            let d = if n.pos.midi > next.pos.midi { n.pos.midi - next.pos.midi } else { next.pos.midi - n.pos.midi }
+            if n.role == ROLE_DOMINANT {
+                assert d == 5 || d == 7
+            }
+            if n.role == ROLE_SCALE_APP {
+                assert d >= 1 && d <= 3
+            }
+            assert n.pos.fret <= FRETS
+            assert open_midi(0, n.pos.string) + n.pos.fret == n.pos.midi
+        }
+    }
+    let blues = walk_line(5, 2, 0, 0, 0, WALK_MIXED)
+    let kinds: u64 = 0
+    for n in blues {
+        if n.role == ROLE_APPROACH { kinds = kinds | 1 }
+        if n.role == ROLE_DOMINANT { kinds = kinds | 2 }
+        if n.role == ROLE_SCALE_APP { kinds = kinds | 4 }
+        if n.role == ROLE_SECOND { kinds = kinds | 8 }
+    }
+    assert kinds >= 7
+    // A repeated chord (Cmaj7 in bars 3 and 4 of ii-V-I in C) is entered on its third.
+    let iivi = walk_line(0, 0, 0, 0, 1, WALK_MIXED)
+    assert iivi[12].pos.midi % 12 == 4
+    assert walk_label(iivi[12]) == "3"
+}
+
+test "the scale line lands a step from the next chord" {
+    let line = walk_line(0, 0, 0, 0, 1, WALK_SCALE)
+    for bar in 0..4u64 {
+        let last = line[bar * 4 + 3].pos.midi
+        let next = line[((bar + 1) % 4) * 4].pos.midi
+        let d = if last > next { last - next } else { next - last }
+        assert d >= 1 && d <= 2
     }
 }
