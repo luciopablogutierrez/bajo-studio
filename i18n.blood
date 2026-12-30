@@ -404,6 +404,22 @@ pub const INSTRUMENT_NAMES_L: [[str; 3]; 4] = [
     ["4 弦", "5 弦", "6 弦"]
 ]
 
+/// How long each note rings (see artic_len): as written, short, tied, or muted with the palm.
+pub const ARTIC_NAMES_L: [[str; 4]; 4] = [
+    ["Normal", "Short", "Legato", "Palm mute"],
+    ["Normal", "Cortas", "Ligadas", "Apagadas"],
+    ["Normal", "Courtes", "Liées", "Étouffées"],
+    ["正常", "短音", "连音", "掌闷"]
+]
+
+/// The tunings (see bass_of); the last one only on four strings.
+pub const TUNING_NAMES_L: [[str; 4]; 4] = [
+    ["Standard", "Drop", "½ step down", "B E A D"],
+    ["Estándar", "Drop", "½ tono abajo", "B E A D"],
+    ["Standard", "Drop", "½ ton plus bas", "B E A D"],
+    ["标准", "降调 Drop", "降半音", "B E A D"]
+]
+
 /// The scale a mode comes from, after its root: "C major".
 pub const PARENT_NAMES_L: [[str; 4]; 4] = [
     ["major", "melodic minor", "harmonic minor", "major penta"],

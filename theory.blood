@@ -63,25 +63,48 @@ pub const POSITION_NAMES: [str; 5] = ["1", "2", "3", "4", "5"]
 /// Every string the three basses use, low to high, as open MIDI pitches: B0 E1 A1 D2 G2 C3.
 pub const ALL_MIDI: [u64; 6] = [23, 28, 33, 38, 43, 48]
 
-pub const ALL_STRING_NAMES: [str; 6] = ["B", "E", "A", "D", "G", "C"]
+/// Flat spellings, for strings tuned down (Eb Ab Db Gb).
+priv const FLAT_NAMES: [str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+
+/// The tunings: standard, drop (lowest string a whole step down), half a step down, and
+/// a fourth down (B E A D, four strings only). See TUNING_NAMES_L.
+pub const TUNING_COUNT: u64 = 4
+pub const TUNING_DOWN_4TH: u64 = 3
+
+/// An instrument value packs the string count (0: 4, 1: 5, 2: 6 strings) and the tuning:
+/// strings + 3 x tuning. The neck, the tuner, the walking lines and the tab all read it.
+pub fn bass_of(strings: u64, tuning: u64) -> u64 {
+    let t = if tuning == TUNING_DOWN_4TH && strings != 0 { 0 } else { tuning % TUNING_COUNT }
+    strings % 3 + 3 * t
+}
+
+pub fn strings_of(inst: u64) -> u64 {
+    inst % 3
+}
+
+pub fn tuning_index(inst: u64) -> u64 {
+    inst / 3
+}
 
 /// How many strings the instrument has.
 pub fn string_count(inst: u64) -> u64 {
-    if inst >= 2 { 6 } else { inst + 4 }
+    strings_of(inst) + 4
 }
 
 /// Index into ALL_MIDI of the instrument's lowest string.
 priv fn first_string(inst: u64) -> u64 {
-    if inst == 0 { 1 } else { 0 }
+    if strings_of(inst) == 0 { 1 } else { 0 }
 }
 
-/// Open MIDI pitch of string `s` (0 = lowest) on the instrument.
+/// Open MIDI pitch of string `s` (0 = lowest) on the instrument, in its tuning.
 pub fn open_midi(inst: u64, s: u64) -> u64 {
-    ALL_MIDI[first_string(inst) + s]
+    let m = ALL_MIDI[first_string(inst) + s]
+    let t = tuning_index(inst)
+    if t == 1 && s == 0 { m - 2 } else if t == 2 { m - 1 } else if t == 3 { m - 5 } else { m }
 }
 
 pub fn string_name(inst: u64, s: u64) -> str {
-    ALL_STRING_NAMES[first_string(inst) + s].clone()
+    FLAT_NAMES[open_midi(inst, s) % 12].clone()
 }
 
 /// The tuning, low to high, such as "B E A D G".
@@ -91,7 +114,7 @@ pub fn tuning_name(inst: u64) -> str {
         if !names.is_empty() {
             names.push(" ")
         }
-        names.push(ALL_STRING_NAMES[first_string(inst) + s])
+        names.push(string_name(inst, s))
     }
     names
 }
@@ -474,6 +497,14 @@ test "four, five and six strings" {
     assert tuning_name(1) == "B E A D G"
     assert tuning_name(2) == "B E A D G C"
     assert string_name(1, 0) == "B"
+    // Drop D, half a step down, B E A D; a fourth down needs four strings.
+    assert tuning_name(bass_of(0, 1)) == "D A D G"
+    assert tuning_name(bass_of(0, 2)) == "Eb Ab Db Gb"
+    assert tuning_name(bass_of(0, 3)) == "B E A D"
+    assert tuning_name(bass_of(1, 1)) == "A E A D G"
+    assert bass_of(2, 3) == 2
+    assert string_count(bass_of(1, 2)) == 5
+    assert open_midi(bass_of(0, 1), 0) == 26
     assert pitch_class(1, 0, 0) == 11
     assert pitch_class(2, 5, 0) == 0
     assert root_fret(0, 1, 0) == 1

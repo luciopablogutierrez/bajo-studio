@@ -104,6 +104,8 @@ pub enum Msg {
     ToggleFretless
     FoldCard(u64)
     Lang(u64)
+    Tuning(u64)
+    Artic(u64)
 }
 
 @derive(Copy)
@@ -192,6 +194,8 @@ pub struct State {
     folded: u64 = 0
     // Interface language (LANG_EN, LANG_ES, LANG_FR, LANG_ZH); English by default.
     lang: u64 = 0
+    // How long notes ring (ARTIC_NAMES_L).
+    artic: u64 = 0
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -310,7 +314,8 @@ fn tick_len(s: State) -> std.time.Duration {
 
 /// Row height per string: rows get a little shorter as strings are added, so the neck fits.
 pub fn cell_h(inst: u64) -> f32 {
-    if inst == 0 { 42.0 } else if inst == 1 { 36.0 } else { 32.0 }
+    let n = string_count(inst)
+    if n == 4 { 42.0 } else if n == 5 { 36.0 } else { 32.0 }
 }
 
 pub fn board_h(inst: u64) -> f32 {
@@ -652,7 +657,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let tab_off = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(14.0, ui.FACE_REGULAR), ..tab })
     let tab_mark = v.style(ui.Style { bg: .Some(amber), radius: 2.0 })
     // Notes on the neck. Out-of-position notes are small and faint; the sounding one grows.
-    let pad_y: f32 = if s.inst == 2 { 4.0 } else { 5.0 }
+    let pad_y: f32 = if string_count(s.inst) == 6 { 4.0 } else { 5.0 }
     // On a 24-fret neck the columns are narrower, so the notes are too.
     let g = neck_of(s)
     let wide = g.frets <= FRETS
@@ -690,6 +695,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let strip_now = v.style(ui.Style { bg: .Some(teal), scale: 1.08, ..cell_st })
     let strip_beat = v.style(ui.Style { bg: .Some(cream.with_alpha(0.08)), ..cell_st })
     let strip_rest = v.style(ui.Style { bg: .Some(cream.with_alpha(0.025)), ..cell_st })
+    let kick_on = v.style(ui.Style { bg: .Some(cream.with_alpha(0.55)), ..cell_st })
+    let kick_both = v.style(ui.Style { bg: .Some(amber), ..cell_st })
     let strip_dark = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
     // Ear-training history.
     let hist = ui.Style { radius: 4.0, pad: ui.Insets.xy(7.0, 2.0), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
@@ -738,7 +745,12 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let start_labels: Vec<str> = []
     for i in 0..3u64 {
         let sn = string_name(s.inst, i)
-        start_labels.push(tx(l, "From ${sn}", "Desde la ${sn}", "Depuis ${sn}", "从 ${sn} 弦"))
+        // Drop D has two D strings: the low one says so.
+        if i == 0 && tuning_index(s.inst) == 1 {
+            start_labels.push(tx(l, "From low ${sn}", "Desde la ${sn} grave", "Depuis le ${sn} grave", "从低音 ${sn} 弦"))
+        } else {
+            start_labels.push(tx(l, "From ${sn}", "Desde la ${sn}", "Depuis ${sn}", "从 ${sn} 弦"))
+        }
     }
     let target_pc = if s.ear_string != NONE { pitch_class(s.inst, s.ear_string, s.ear_fret) } else { 0 }
     let group = slap_group(s.slap_cat)
@@ -915,6 +927,28 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                 }
                             }
                         }
+                    }
+                    // The kick drum under the bass: locking the bass with it is the groove.
+                    let kicks = kick_steps(style_of(s))
+                    if kicks != 0 {
+                        let together = kick_matches(hits, kicks)
+                        let nhits = hits.len()
+                        v.row("kick", ui.Box { w: .Fixed { pt: BOARD_W }, align: .Center, gap: 0.0 }) { mut v =>
+                            v.col("label", ui.Box { w: .Fixed { pt: 116.0 } }) { mut v =>
+                                v.text("t", tx(l, "Kick", "Bombo", "Grosse caisse", "底鼓"), muted)
+                            }
+                            for k in 0..STEPS {
+                                if k > 0 && k % 4 == 0 {
+                                    v.spacer("gap${k}", .Fixed { pt: 8.0 }, .Fixed { pt: 4.0 })
+                                }
+                                let on = ((kicks >> k) & 1) == 1
+                                let both = on && starting_at(hits, k) != NONE
+                                v.col("k${k}", ui.Box { w: .Fixed { pt: 47.0 }, align: .Center }) { mut v =>
+                                    v.col("c", ui.Box { w: .Fixed { pt: 42.0 }, h: .Fixed { pt: 8.0 }, style: if both { kick_both } else if on { kick_on } else { strip_rest } }) { mut v => }
+                                }
+                            }
+                        }
+                        v.text("kick_tip", tx(l, "${together} of ${nhits} bass notes land with the kick. Lock them together and the groove sits.", "${together} de ${nhits} notas del bajo caen con el bombo. Si van juntos, el groove se asienta.", "${together} notes de basse sur ${nhits} tombent avec la grosse caisse. Ensemble, le groove se pose.", "${nhits} 个贝斯音中有 ${together} 个与底鼓同时。两者合在一起，律动就稳了。"), small)
                     }
                     if slap {
                         v.row("strip_legend", ui.Box { gap: 18.0, align: .Center }) { mut v =>
@@ -1258,8 +1292,18 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 if !card_folded(s.folded, 8) {
                 v.row("r_inst", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                     label(mut v, tx(l, "Bass", "Bajo", "Basse", "贝斯"), muted)
-                    segs(mut v, "inst", INSTRUMENT_NAMES_L[l], s.inst, look) { i => Msg.Instrument(i) }
-                    v.text("tuning", tx(l, "Tuning ${tuning_name(s.inst)}", "Afinación ${tuning_name(s.inst)}", "Accordage ${tuning_name(s.inst)}", "定弦 ${tuning_name(s.inst)}"), small)
+                    segs(mut v, "inst", INSTRUMENT_NAMES_L[l], strings_of(s.inst), look) { i => Msg.Instrument(i) }
+                }
+                v.row("r_tuning", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                    label(mut v, tx(l, "Tuning", "Afinación", "Accordage", "定弦"), muted)
+                    // B E A D (a fourth down) is a four-string tuning.
+                    let tunings: Vec<str> = []
+                    let tn: u64 = if strings_of(s.inst) == 0 { TUNING_COUNT } else { TUNING_COUNT - 1 }
+                    for i in 0..tn {
+                        tunings.push(TUNING_NAMES_L[l][i].clone())
+                    }
+                    segs(mut v, "tunings${tn}", tunings, tuning_index(s.inst), look) { i => Msg.Tuning(i) }
+                    v.text("tuning", tuning_name(s.inst), small)
                 }
                 if !tuner {
                 v.row("r_root", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
@@ -1338,6 +1382,14 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             v.spacer("g2", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
                             v.text("l_tone", tx(l, "Tone", "Timbre", "Timbre", "音色"), muted)
                             if s.fretless { v.text("l_tone2", tx(l, "Fretless (set in VIEW)", "Fretless (lo marca VISTA)", "Fretless (réglé dans AFFICHAGE)", "无品（在视图中设置）"), small) } else { segs(mut v, "tone", TONE_NAMES_L[l], s.tone, look) { i => Msg.Tone(i) } }
+                        }
+                    }
+                    // Note length: slap has its own techniques for that.
+                    if !slap {
+                        v.row("artic", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                            v.text("l_artic", tx(l, "Notes", "Notas", "Notes", "音符"), muted)
+                            segs(mut v, "artic", ARTIC_NAMES_L[l], s.artic, look) { i => Msg.Artic(i) }
+                            v.text("l_artic2", if s.artic == 1 { tx(l, "Short and tight, as in funk.", "Cortas y secas, como en el funk.", "Courtes et sèches, comme en funk.", "短促干脆，像放克一样。") } else if s.artic == 2 { tx(l, "Each note rings into the next.", "Cada nota suena hasta la siguiente.", "Chaque note tient jusqu'à la suivante.", "每个音延续到下一个音。") } else if s.artic == 3 { tx(l, "The edge of the right hand rests on the strings by the bridge.", "El canto de la mano derecha apoyado sobre las cuerdas, junto al puente.", "Le tranchant de la main droite posé sur les cordes, près du chevalet.", "右手掌侧轻压琴桥附近的弦。") } else { tx(l, "A small gap between notes.", "Un pequeño silencio entre notas.", "Un petit silence entre les notes.", "音与音之间留一点空隙。") }, small)
                         }
                     }
                     v.row("keys", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -1464,8 +1516,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     v.button_styled("play", if s.playing { tx(l, "Stop", "Detener", "Arrêter", "停止") } else { tx(l, "Play", "Tocar", "Jouer", "播放") }, btn_primary, Msg.Play)
                 }
                 v.button_styled("slower", "−", btn_square, Msg.Slower)
-                v.col("bpm_box", ui.Box { w: .Fixed { pt: 72.0 }, align: .Center }) { mut v =>
+                // The tempo with its Italian marking (Andante, Allegro...), as a score writes it.
+                v.col("bpm_box", ui.Box { w: .Fixed { pt: 84.0 }, align: .Center }) { mut v =>
                     v.text("bpm", "${s.bpm} BPM", strong)
+                    v.text("tempo_name", tempo_name(s.bpm), small)
                 }
                 v.button_styled("faster", "+", btn_square, Msg.Faster)
                 let cnt = (STEPS - s.counting) / 4 + 1
@@ -1644,11 +1698,11 @@ fn sound_step(s: State) needs { BassAudio } {
             let h = hits[i]
             let line = if s.mode == MODE_WALK { walk_of(s) } else { [] }
             let n = hit_pos(s, line, hits, bar, i)
-            let len = std.f32.min(beat_seconds(s.bpm) * 0.25 * h.len.to_f32() * 0.92, 1.5)
+            let room = beat_seconds(s.bpm) * 0.25 * h.len.to_f32()
             if s.mode == MODE_SLAP {
-                play_pcm(s, slap_note(n.midi, len, h.tech, 0.8))
+                play_pcm(s, slap_note(n.midi, std.f32.min(room * 0.92, 1.5), h.tech, 0.8))
             } else {
-                play_pcm(s, bass_note(n.midi, len, tone_of(s), 0.8))
+                play_pcm(s, bass_note(n.midi, std.f32.min(artic_len(room, s.artic), 1.5), tone_of(s), artic_level(s.artic)))
             }
         }
         return
@@ -1657,8 +1711,8 @@ fn sound_step(s: State) needs { BassAudio } {
     if s.step < notes.len() {
         metronome(s, click_kind(s.click_mode, s.meter, s.ticks))
         backing_beat(s)
-        let len = std.f32.min(beat_seconds(s.bpm) * 0.95, 1.5)
-        play_pcm(s, bass_note(notes[s.step].midi, len, tone_of(s), 0.8))
+        let len = std.f32.min(artic_len(beat_seconds(s.bpm), s.artic), 1.5)
+        play_pcm(s, bass_note(notes[s.step].midi, len, tone_of(s), artic_level(s.artic)))
     }
 }
 
@@ -1904,6 +1958,7 @@ fn prefs_of(s: State) -> Prefs {
         fretless: s.fretless
         folded: s.folded
         lang: s.lang
+        artic: s.artic
     }
 }
 
@@ -1947,6 +2002,7 @@ fn state_from(p: Prefs, seed: u64) -> State {
         fretless: p.fretless
         folded: p.folded
         lang: p.lang
+        artic: p.artic
         seed: seed
     }
 }
@@ -1997,7 +2053,13 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             s.step = 0
         }
         .Instrument(i) => {
-            s.inst = i
+            s.inst = bass_of(i, tuning_index(s.inst))
+            s.start = if s.start < string_count(s.inst) - 1 { s.start } else { 0 }
+            s.step = 0
+            reset_ear(mut s)
+        }
+        .Tuning(i) => {
+            s.inst = bass_of(strings_of(s.inst), i)
             s.step = 0
             reset_ear(mut s)
         }
@@ -2085,6 +2147,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
         }
         .Meter(i) => s.meter = i
+        .Artic(i) => s.artic = i
         .MicToggle => {
             if s.mic_on && !s.tim_on {
                 mic_off(mut s)

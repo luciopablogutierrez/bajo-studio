@@ -125,6 +125,23 @@ pub fn starting_at(hits: [Hit], step: u64) -> u64 {
     NONE
 }
 
+/// How many hits start on a sixteenth where the kick plays (`kicks`: a bit per sixteenth).
+pub fn kick_matches(hits: [Hit], kicks: u64) -> u64 {
+    let n: u64 = 0
+    for h in hits {
+        if h.at < 64 && ((kicks >> h.at) & 1) == 1 {
+            n += 1
+        }
+    }
+    n
+}
+
+test "bass notes on the kick" {
+    let hits = [Hit { at: 0, len: 2, deg: 0, tech: 0 }, Hit { at: 6, len: 2, deg: 0, tech: 0 }, Hit { at: 8, len: 2, deg: 0, tech: 0 }]
+    assert kick_matches(hits, (1 << 0) | (1 << 8) | (1 << 10)) == 2
+    assert kick_matches(hits, 0) == 0
+}
+
 /// Index of the hit that is sounding on `step`, or NONE.
 pub fn sounding_at(hits: [Hit], step: u64) -> u64 {
     for i in 0..hits.len() {

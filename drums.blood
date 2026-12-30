@@ -100,6 +100,15 @@ priv fn bit_at(m: u64, i: u64) -> bool {
 }
 
 /// The hits of a style on sixteenth `step` of the bar. Hi-hats lean on the beat.
+/// The sixteenths where the kick (or the jazz feathered bass drum) plays, as a bit mask; 0 for none.
+pub fn kick_steps(style: u64) -> u64 {
+    if style == NONE {
+        return 0
+    }
+    let b = drum_bar(style)
+    b.kick | b.feather
+}
+
 pub fn drum_hits(style: u64, step: u64) -> Vec<DrumHit> {
     let b = drum_bar(style)
     let out: Vec<DrumHit> = Vec.with_capacity(4)
@@ -136,9 +145,9 @@ pub fn drum_hits(style: u64, step: u64) -> Vec<DrumHit> {
 pub const CLICK_GAPS: u64 = 3
 
 /// Time signatures for the scale mode (grooves and slap stay in 4/4).
-pub const METER_NAMES: [str; 6] = ["4/4", "3/4", "2/4", "5/4", "6/8", "7/8"]
+pub const METER_NAMES: [str; 8] = ["4/4", "3/4", "2/4", "5/4", "6/8", "7/8", "9/8", "12/8"]
 
-/// Beats (clicks) in one bar of a meter; 6/8 and 7/8 click every eighth.
+/// Beats (clicks) in one bar of a meter; the eighth-note meters click every eighth.
 pub fn meter_beats(meter: u64) -> u64 {
     match meter {
         1 => 3
@@ -146,13 +155,15 @@ pub fn meter_beats(meter: u64) -> u64 {
         3 => 5
         4 => 6
         5 => 7
+        6 => 9
+        7 => 12
         _ => 4
     }
 }
 
-/// Where a bar's inner groups start: 5/4 as 3+2, 6/8 as 3+3, 7/8 as 2+2+3.
+/// Where a bar's inner groups start: 5/4 as 3+2, 6/8 as 3+3, 7/8 as 2+2+3, 9/8 and 12/8 in threes.
 priv fn secondary(meter: u64, pos: u64) -> bool {
-    if meter == 3 { pos == 3 } else if meter == 4 { pos == 3 } else if meter == 5 { pos == 2 || pos == 4 } else { false }
+    if meter == 3 { pos == 3 } else if meter == 4 { pos == 3 } else if meter == 5 { pos == 2 || pos == 4 } else if meter == 6 || meter == 7 { pos % 3 == 0 } else { false }
 }
 
 /// Click strengths: the downbeat, the start of an inner group, any other beat; or none.
@@ -327,6 +338,24 @@ test "the study metronome" {
     assert click_kind(0, 5, 4) == CLICK_GROUP
     assert click_kind(0, 5, 7) == CLICK_DOWN
     assert meter_beats(1) == 3
+    // 9/8 and 12/8 group in threes.
+    assert meter_beats(7) == 12
+    assert click_kind(0, 6, 6) == CLICK_GROUP
+    assert click_kind(0, 7, 9) == CLICK_GROUP
+    assert click_kind(0, 7, 10) == CLICK_BEAT
+    assert click_kind(0, 7, 12) == CLICK_DOWN
+}
+
+/// The Italian tempo marking for a tempo, as players read it on a score.
+pub fn tempo_name(bpm: u64) -> str {
+    if bpm < 40 { "Grave" } else if bpm < 60 { "Largo" } else if bpm < 66 { "Larghetto" } else if bpm < 76 { "Adagio" } else if bpm < 108 { "Andante" } else if bpm < 120 { "Moderato" } else if bpm < 156 { "Allegro" } else if bpm < 176 { "Vivace" } else if bpm < 200 { "Presto" } else { "Prestissimo" }
+}
+
+test "tempo markings" {
+    assert tempo_name(70) == "Adagio"
+    assert tempo_name(80) == "Andante"
+    assert tempo_name(120) == "Allegro"
+    assert tempo_name(240) == "Prestissimo"
 }
 
 test "drum sounds are short and in range" {

@@ -47,6 +47,24 @@ pub fn envelope(t: f32, len: f32, tone: u64) -> f32 {
 }
 
 /// One bass note as mono 16-bit PCM at SAMPLE_RATE.
+/// How long a note rings, from the time it owns (`room`, seconds) and the articulation in
+/// ARTIC_NAMES_L: as written (a little gap), short (half), legato (the whole room), or muted
+/// with the palm (a short thud, at most 0.18 s).
+pub fn artic_len(room: f32, artic: u64) -> f32 {
+    if artic == 1 { room * 0.45 } else if artic == 2 { room } else if artic == 3 { std.f32.min(room * 0.5, 0.18) } else { room * 0.92 }
+}
+
+/// Palm-muted notes sound softer.
+pub fn artic_level(artic: u64) -> f32 {
+    if artic == 3 { 0.65 } else { 0.8 }
+}
+
+test "articulation lengths" {
+    assert artic_len(1.0, 0) > artic_len(1.0, 1)
+    assert artic_len(1.0, 2) == 1.0
+    assert artic_len(1.0, 3) <= 0.18
+}
+
 pub fn bass_note(midi: u64, len: f32, tone: u64, level: f32) -> Vec<i16> {
     let rate = SAMPLE_RATE.to_f32()
     let frames = (len * rate).to_i64()

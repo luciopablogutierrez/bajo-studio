@@ -41,6 +41,7 @@ pub struct Prefs {
     fretless: bool = false
     folded: u64 = 0
     lang: u64 = 0
+    artic: u64 = 0
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
@@ -57,7 +58,7 @@ pub fn sanitize(p: Prefs) -> Prefs {
         click: p.click
         pos: if p.pos < POSITION_NAMES.len() { p.pos } else { 0 }
         chord: p.chord
-        inst: if p.inst < 3 { p.inst } else { 0 }
+        inst: if p.inst < 3 * TUNING_COUNT { bass_of(strings_of(p.inst), tuning_index(p.inst)) } else { 0 }
         mode: if p.mode < MODE_NAMES_L[0].len() { p.mode } else { 0 }
         groove: if p.groove < GROOVE_NAMES.len() { p.groove } else { 0 }
         prog: if p.prog < PROGRESSION_NAMES_L[0].len() { p.prog } else { 0 }
@@ -84,6 +85,7 @@ pub fn sanitize(p: Prefs) -> Prefs {
         fretless: p.fretless
         folded: p.folded % 4096
         lang: if p.lang < LANG_NAMES.len() { p.lang } else { 0 }
+        artic: if p.artic < ARTIC_NAMES_L[0].len() { p.artic } else { 0 }
     }
 }
 
@@ -129,10 +131,12 @@ test "preferences survive a save and a load" {
 }
 
 test "bad values fall back to safe ones" {
-    let p = sanitize(Prefs { root: 14, bpm: 999, inst: 7, slap_cat: 30, mode: 9 })
+    let p = sanitize(Prefs { root: 14, bpm: 999, inst: 99, slap_cat: 30, mode: 9 })
     assert p.root == 2
     assert p.bpm == 240
     assert p.inst == 0
+    // B E A D on six strings is not a tuning: it falls back to standard.
+    assert sanitize(Prefs { inst: 11 }).inst == 2
     assert p.slap_cat == 0
     assert p.mode == 0
 }
