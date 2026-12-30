@@ -22,7 +22,7 @@ Bajo Studio muestra el mástil completo, hasta el traste 15, y marca qué tocar 
 
 | Modo | Para qué sirve |
 |---|---|
-| **Escalas** | 59 escalas en 8 familias y 5 posiciones por escala. Las recorrés subiendo, bajando, de ida y vuelta, en una octava, en arpegio, con sus inversiones, a lo largo de una sola cuerda o en dos octavas. Podés ver los nombres de las notas, los grados o los dedos sugeridos. Cada escala muestra su fórmula en tonos y semitonos, su nota característica, de qué escala sale (o su relativa) y los acordes de cada grado, y puede sonar con un fondo de acorde y batería para improvisar. |
+| **Escalas** | 59 escalas en 8 familias, más una familia de arpegios (las 4 tríadas y los 8 acordes de séptima), con 5 posiciones cada una. Las recorrés subiendo, bajando, de ida y vuelta, en una octava, en arpegio, con sus inversiones, a lo largo de una sola cuerda, en dos octavas o con la forma 1-5-8-10 del bajo. Podés ver los nombres de las notas, los grados o los dedos sugeridos. Cada escala muestra su fórmula en tonos y semitonos, su nota característica, de qué escala sale (o su relativa) y los acordes de cada grado, y puede sonar con un fondo de acorde y batería para improvisar. |
 | **Grooves** | Rock, soul, funk, blues y reggae en semicorcheas, sobre seis progresiones: un acorde, blues de 12 compases, I–IV–V, I–V–vi–IV, ii–V–I e i–bIII–iv–V. El mástil resalta la forma de la mano en cada acorde. |
 | **Walking** | Walking bass sobre formas de jazz: ii–V–I, ii–V–i menor, blues de jazz, rhythm changes, Autumn Leaves, I–vi–ii–V y una progresión propia de 4 compases que armás eligiendo grado y tipo de acorde. La línea puede ir en 2, en arpegio, por escala (bajando o subiendo para llegar a un paso del acorde siguiente), cromática, con notas guía (3.ª y 7.ª) o **mixta**: el 1 cae en el acorde y el 4 lo anticipa, con un tipo de aproximación distinto en cada compás (cromática, desde la quinta del acorde que viene, desde la escala, doble cromática o rodeo), y los acordes que se repiten se atacan por la 3.ª. La acompaña una batería de swing. |
 | **Slap** | 30 ejercicios en dos niveles: fundamentos (pulgar, octavas, ghost notes), técnicas (ligados, slides, doble pulgar, mano izquierda) y estilos (funk, disco). La grilla tiene un color por técnica. |
@@ -42,6 +42,7 @@ Y además:
 - **Entrada MIDI** para un controlador, un teclado o un bajo con salida MIDI: la nota que tocás se marca en el mástil y puede sonar con el sintetizador. En Oído respondés tocando, y el análisis de tiempo usa el MIDI en lugar del micrófono.
 - Compases de 4/4, 3/4, 2/4, 5/4, 6/8 y 7/8 en Escalas, con acentos en el 1 y al comienzo de cada grupo (3+2, 3+3, 2+2+3).
 - Cuenta previa, swing de corcheas o de semicorcheas, y tempo que sube solo cada dos vueltas.
+- Círculo de quintas: la tonalidad puede avanzar sola al terminar cada vuelta, una quinta (C, G, D...) o una cuarta (C, F, Bb...), en todos los modos que tocan.
 - Sonido sintetizado en tiempo real con tres timbres (cálido, brillante y con púa) y golpes de slap propios: pulgar, pop, nota muerta, hammer-on, pull-off y slide.
 - Guarda tus preferencias y las recupera al volver a abrir la app.
 
@@ -115,9 +116,9 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 
 | Archivo | Qué hay |
 |---|---|
-| `theory.blood` | Notas, afinaciones, las 59 escalas con sus familias, posiciones, patrones, grados y acordes. |
+| `theory.blood` | Notas, afinaciones, las 59 escalas y los 12 arpegios con sus familias, posiciones, patrones, grados y acordes. |
 | `modal.blood` | Fórmula en tonos y semitonos, nota característica, nombres de las notas según la tonalidad, armonización por grados y escala madre de cada modo. |
-| `groove.blood` | Grooves en semicorcheas, swing y subida de tempo. |
+| `groove.blood` | Grooves en semicorcheas, swing, subida de tempo y el recorrido por el círculo de quintas. |
 | `progression.blood` | Progresiones y la nota de cada grado sobre cada acorde. |
 | `slap.blood` | Los 30 ejercicios de slap, sus técnicas y sus consejos. |
 | `walk.blood` | Formas de jazz, progresión propia y el generador de líneas de walking. |

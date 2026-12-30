@@ -98,6 +98,7 @@ pub enum Msg {
     HarmPick(u64)
     HarmSeventh(u64)
     ToggleChar
+    KeyCycle(u64)
 }
 
 @derive(Copy)
@@ -176,6 +177,8 @@ pub struct State {
     harm_sel: u64 = 99
     harm_sev: u64 = 1
     show_char: bool = false
+    // Key change after each loop (KEY_CYCLES).
+    key_cycle: u64 = 0
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -854,9 +857,12 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 v.col("c_mode0", ui.Box { gap: 8.0, style: ui.StyleId.none() }) { mut v =>
                     v.col("card", ui.Box { gap: 8.0, style: card }) { mut v =>
                         v.text("h", "RECORRIDO", card_title)
-                        v.row("r_pattern", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                            label(mut v, "Patrón", muted)
-                            segs(mut v, "pattern", PATTERN_NAMES, s.pattern, look) { i => Msg.Pattern(i) }
+                        // Nine patterns do not fit one track: runs on the first, exercises below.
+                        v.row("r_pattern", ui.Box { align: .Start, gap: 12.0 }) { mut v =>
+                            v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Patrón", muted) }
+                            v.col("pc", ui.Box { gap: 6.0 }) { mut v =>
+                                segs_wrap(mut v, "pattern", PATTERN_NAMES, s.pattern, look, 52) { i => Msg.Pattern(i) }
+                            }
                         }
                         // Each note over its degree; the characteristic one in amber.
                         v.row("info", ui.Box { gap: 12.0, align: .Center }) { mut v =>
@@ -1183,6 +1189,11 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                             v.text("l_tone", "Timbre", muted)
                             segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) }
                         }
+                    }
+                    v.row("keys", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        v.text("l_keys", "Tonalidad", muted)
+                        segs(mut v, "key_cycle", KEY_CYCLES, s.key_cycle, look) { i => Msg.KeyCycle(i) }
+                        v.text("l_keys2", if s.key_cycle == 1 { "Cada vuelta sube una quinta: C, G, D, A... las 12 tonalidades." } else if s.key_cycle == 2 { "Cada vuelta sube una cuarta: C, F, Bb, Eb... como en el jazz." } else { "Cambia de tonalidad sola al terminar cada vuelta." }, small)
                     }
                     if s.mode == MODE_GROOVE || s.mode == MODE_WALK {
                         v.row("feel2", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -1721,6 +1732,7 @@ fn prefs_of(s: State) -> Prefs {
         midi_echo: s.midi_echo
         backing: s.backing
         show_char: s.show_char
+        key_cycle: s.key_cycle
     }
 }
 
@@ -1758,6 +1770,7 @@ fn state_from(p: Prefs, seed: u64) -> State {
         midi_echo: p.midi_echo
         backing: p.backing
         show_char: p.show_char
+        key_cycle: p.key_cycle
         seed: seed
     }
 }
@@ -2062,6 +2075,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
         }
         .HarmSeventh(i) => s.harm_sev = i
         .ToggleChar => s.show_char = !s.show_char
+        .KeyCycle(i) => s.key_cycle = i
         .Slower => {
             if s.bpm > 40 {
                 s.bpm -= 10
@@ -2095,6 +2109,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                         s.loops += 1
                         if s.ramp > 0 && s.loops % RAMP_EVERY == 0 {
                             s.bpm = std.num.min(s.bpm + ramp_step(s.ramp), MAX_BPM)
+                        }
+                        // Around the circle: the next loop is in the next key.
+                        if s.key_cycle > 0 {
+                            s.root = next_key(s.root, s.key_cycle)
+                            s.harm_sel = NONE
                         }
                     }
                     s.step = next

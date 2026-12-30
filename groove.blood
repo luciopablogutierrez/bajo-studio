@@ -8,6 +8,27 @@ pub const SWING_NAMES: [str; 3] = ["Recto", "Swing de corcheas", "Swing de semic
 pub const RAMP_NAMES: [str; 4] = ["No", "+2", "+5", "+10"]
 pub const RAMP_EVERY: u64 = 2
 
+/// Key changes after each loop, around the circle: fixed, up a fifth (C G D...) or up a
+/// fourth (C F Bb...).
+pub const KEY_CYCLES: [str; 3] = ["Fija", "Por quintas", "Por cuartas"]
+
+/// The tonic after one loop in a key cycle (see KEY_CYCLES).
+pub fn next_key(root: u64, cycle: u64) -> u64 {
+    if cycle == 1 { (root + 7) % 12 } else if cycle == 2 { (root + 5) % 12 } else { root }
+}
+
+test "circle of fifths and fourths" {
+    let k: u64 = 0
+    let seen: u64 = 0
+    for _ in 0..12u64 {
+        seen = seen | (1 << k)
+        k = next_key(k, 1)
+    }
+    assert seen == 4095 && k == 0
+    assert next_key(0, 1) == 7 && next_key(0, 2) == 5 && next_key(10, 2) == 3
+    assert next_key(4, 0) == 4
+}
+
 pub fn ramp_step(ramp: u64) -> u64 {
     if ramp == 1 { 2 } else if ramp == 2 { 5 } else if ramp == 3 { 10 } else { 0 }
 }

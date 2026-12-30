@@ -35,6 +35,7 @@ pub struct Prefs {
     midi_echo: bool = true
     backing: u64 = 0
     show_char: bool = false
+    key_cycle: u64 = 0
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
@@ -72,6 +73,7 @@ pub fn sanitize(p: Prefs) -> Prefs {
         midi_echo: p.midi_echo
         backing: if p.backing < BACKING_NAMES.len() { p.backing } else { 0 }
         show_char: p.show_char
+        key_cycle: if p.key_cycle < KEY_CYCLES.len() { p.key_cycle } else { 0 }
     }
 }
 

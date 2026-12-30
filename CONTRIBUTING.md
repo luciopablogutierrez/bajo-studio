@@ -79,7 +79,7 @@ La lógica musical vive en archivos sin interfaz ni audio, y tiene sus tests al 
 
 Las escalas están en `theory.blood`, en tres listas paralelas: `SCALE_NAMES`, `SCALE_MASKS` y `SCALE_TIPS`. Para agregar una:
 
-1. Agregala **al final** de las tres listas y subí el largo de cada una (`[str; 59]` pasa a `[str; 60]`). No reordenes las que ya existen: el número de cada escala se guarda en las preferencias y lo usan las progresiones.
+1. Agregala **al final** de las tres listas y subí el largo de cada una (`[str; 71]` pasa a `[str; 72]`). No reordenes las que ya existen: el número de cada escala se guarda en las preferencias y lo usan las progresiones.
 2. La máscara tiene un bit por cada semitono que suena, contando desde la tónica: el bit 0 es la tónica, el 1 la b2, el 2 la 2, y así hasta el 11, que es la 7. Para calcularla:
    ```powershell
    (0,2,3,5,7,9,10 | ForEach-Object { [math]::Pow(2, $_) } | Measure-Object -Sum).Sum   # dórica: 1709
