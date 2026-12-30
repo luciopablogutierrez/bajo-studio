@@ -1,0 +1,285 @@
+namespace studio
+
+/// Slap techniques, grouped so they can be learned one at a time and then combined.
+pub const SLAP_CATEGORIES: [str; 10] = ["Del video", "Pulgar", "Octavas", "Ghost", "Ligados", "Slides", "Doble pulgar", "Mano izq.", "Funk", "Disco"]
+
+pub const SLAP_PER_CATEGORY: u64 = 3
+
+/// The categories in three groups, so no row shows more than four techniques at once.
+pub const SLAP_GROUPS: [str; 3] = ["Fundamentos", "Técnicas", "Estilos"]
+
+pub fn group_cats(g: u64) -> Vec<u64> {
+    match g {
+        0 => [1, 2, 3]
+        1 => [4, 5, 6, 7]
+        _ => [8, 9, 0]
+    }
+}
+
+pub fn slap_group(cat: u64) -> u64 {
+    if cat >= 1 && cat <= 3 { 0 } else if cat >= 4 && cat <= 7 { 1 } else { 2 }
+}
+
+/// Position of `cat` inside its group's list.
+pub fn cat_index(cat: u64) -> u64 {
+    let cats = group_cats(slap_group(cat))
+    for i in 0..cats.len() {
+        if cats[i] == cat {
+            return i
+        }
+    }
+    0
+}
+
+pub fn group_labels(g: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in group_cats(g) {
+        out.push(SLAP_CATEGORIES[c].clone())
+    }
+    out
+}
+
+/// Names of the three exercises in each category, easiest first.
+pub fn slap_names(cat: u64) -> Vec<str> {
+    match cat {
+        0 => ["Patrón 1 · 7-1-8", "Patrón 2 · + b7-8", "Patrón 3 · caja 1-4-5-b7-8"]
+        1 => ["Negras", "Tónica y quinta", "Síncopa 3-3-2"]
+        2 => ["Corcheas", "Con séptima y quinta", "Sincopadas"]
+        3 => ["Pop y ghost", "Galope", "Semicorcheas"]
+        4 => ["Hammer a la tercera", "Pull-off desde la octava", "Hammer y pull"]
+        5 => ["A la tónica", "A la quinta", "Con ghosts"]
+        6 => ["Arriba y abajo", "En dos cuerdas", "Ráfagas"]
+        7 => ["En el 2 y el 4", "Pulgar, mano y pop", "Relleno"]
+        8 => ["En la tónica", "Con séptima", "Sincopado"]
+        _ => ["Anticipadas", "Con ghosts", "Doble pop"]
+    }
+}
+
+/// How to play it, in one line.
+pub fn slap_tip(cat: u64, ex: u64) -> str {
+    match cat {
+        0 => slap_video_tip(ex)
+        1 => "Golpeá con el hueso del pulgar donde termina el mástil y rebotá enseguida, para que la cuerda siga vibrando."
+        2 => "El índice o el medio engancha la cuerda aguda y la suelta hacia afuera. La mano izquierda apaga la octava apenas suena."
+        3 => "x: apoyá los dedos de la mano izquierda sin apretar y golpeá igual. Suena un chasquido sin nota que marca el pulso."
+        4 => "H: golpeá y martillá el traste siguiente sin volver a pulsar. L: tirá el dedo hacia abajo para que suene la nota de atrás."
+        5 => "S: arrancá dos trastes antes y deslizá hasta la nota sin aflojar la presión."
+        6 => "U: después de golpear, el pulgar sigue de largo y vuelve hacia arriba enganchando la cuerda con la uña."
+        7 => "M: golpeá las cuerdas con los dedos de la mano izquierda, planos. Es un golpe de caja, sin nota."
+        8 => "Combina todo: manos relajadas, el pulgar marca el tiempo y los pops cierran cada figura."
+        _ => "Octavas parejas a tempo de baile. Pensá en el bombo en cada negra y el pop como el contratiempo."
+    }
+}
+
+/// Suggested tempo for a first clean run (raise it with "Subir tempo").
+pub fn slap_bpm(cat: u64, ex: u64) -> u64 {
+    let base: u64 = match cat {
+        0 => 70
+        1 => 70
+        2 => 75
+        3 => 70
+        4 => 70
+        5 => 70
+        6 => 60
+        7 => 75
+        8 => 80
+        _ => 100
+    }
+    base + ex * 5
+}
+
+/// Letter shown in the rhythm strip for a technique.
+pub fn tech_letter(tech: u64) -> str {
+    match tech {
+        1 => "T"
+        2 => "P"
+        3 => "x"
+        4 => "H"
+        5 => "L"
+        6 => "S"
+        7 => "U"
+        8 => "M"
+        _ => ""
+    }
+}
+
+/// True for hits that make a sound with no pitch (ghost notes and left-hand slaps).
+pub fn is_percussive(tech: u64) -> bool {
+    tech == TECH_GHOST || tech == TECH_LHAND
+}
+
+priv fn note(at: u64, deg: u64, tech: u64) -> Hit {
+    Hit { at: at, len: 1, deg: deg, tech: tech }
+}
+
+priv fn th(at: u64, deg: u64) -> Hit { note(at, deg, TECH_THUMB) }
+priv fn po(at: u64, deg: u64) -> Hit { note(at, deg, TECH_POP) }
+priv fn gh(at: u64) -> Hit { note(at, 0, TECH_GHOST) }
+priv fn ha(at: u64, deg: u64) -> Hit { note(at, deg, TECH_HAMMER) }
+priv fn pu(at: u64, deg: u64) -> Hit { note(at, deg, TECH_PULL) }
+priv fn sl(at: u64, deg: u64) -> Hit { note(at, deg, TECH_SLIDE) }
+priv fn up(at: u64, deg: u64) -> Hit { note(at, deg, TECH_UP) }
+priv fn lh(at: u64) -> Hit { note(at, 0, TECH_LHAND) }
+
+/// Each note rings until the next one starts; ghosts and hand slaps stay one sixteenth.
+priv fn tied(hits: Vec<Hit>) -> Vec<Hit> {
+    let out: Vec<Hit> = Vec.with_capacity(hits.len())
+    for i in 0..hits.len() {
+        let h = hits[i]
+        let end = if i + 1 < hits.len() { hits[i + 1].at } else { STEPS }
+        let len = if is_percussive(h.tech) { 1 } else { end - h.at }
+        out.push(Hit { at: h.at, len: len, deg: h.deg, tech: h.tech })
+    }
+    out
+}
+
+/// The hits of an exercise, one bar in sixteenths. Degrees as in groove.blood:
+/// 0 root, 1 third, 2 fifth, 3 seventh, 4 octave, 5 sixth.
+pub fn slap_hits(cat: u64, ex: u64) -> Vec<Hit> {
+    if cat == 0 {
+        return slap_video_hits(ex)
+    }
+    let k = (cat - 1) * SLAP_PER_CATEGORY + ex
+    tied(match k {
+        // Pulgar
+        0 => [th(0, 0), th(4, 0), th(8, 0), th(12, 0)]
+        1 => [th(0, 0), th(2, 0), th(4, 2), th(6, 2), th(8, 0), th(10, 0), th(12, 2), th(14, 3)]
+        2 => [th(0, 0), th(3, 0), th(6, 0), th(8, 0), th(11, 2), th(14, 3)]
+        // Octavas
+        3 => [th(0, 0), po(2, 4), th(4, 0), po(6, 4), th(8, 0), po(10, 4), th(12, 0), po(14, 4)]
+        4 => [th(0, 0), po(2, 4), th(4, 0), po(6, 4), th(8, 3), po(10, 4), th(12, 2), po(14, 4)]
+        5 => [th(0, 0), po(3, 4), th(4, 0), po(7, 4), th(8, 0), po(10, 4), th(11, 0), po(14, 4)]
+        // Ghost
+        6 => [th(0, 0), gh(1), po(2, 4), gh(3), th(4, 0), gh(5), po(6, 4), gh(7), th(8, 0), gh(9), po(10, 4), gh(11), th(12, 0), gh(13), po(14, 4), gh(15)]
+        7 => [th(0, 0), gh(1), po(2, 4), th(4, 0), gh(5), po(6, 4), th(8, 0), gh(9), po(10, 4), th(12, 3), gh(13), po(14, 4)]
+        8 => [th(0, 0), gh(1), gh(2), po(3, 4), th(4, 0), gh(5), po(6, 4), gh(7), th(8, 0), gh(9), gh(10), po(11, 4), th(12, 3), gh(13), po(14, 4), gh(15)]
+        // Ligados
+        9 => [th(0, 0), ha(1, 1), po(2, 4), gh(3), th(4, 0), ha(5, 1), po(6, 4), gh(7), th(8, 0), ha(9, 1), po(10, 4), gh(11), th(12, 0), ha(13, 1), po(14, 4), gh(15)]
+        10 => [th(0, 0), po(2, 4), pu(3, 3), th(4, 0), gh(5), po(6, 4), pu(7, 3), th(8, 0), po(10, 4), pu(11, 3), th(12, 2), ha(13, 3), po(14, 4), gh(15)]
+        11 => [th(0, 0), gh(1), th(2, 2), ha(3, 3), po(4, 4), pu(5, 3), th(6, 2), gh(7), th(8, 0), gh(9), th(10, 2), ha(11, 3), po(12, 4), pu(13, 3), th(14, 2), gh(15)]
+        // Slides
+        12 => [sl(0, 0), po(2, 4), gh(3), th(4, 0), po(6, 4), sl(8, 0), po(10, 4), gh(11), th(12, 3), po(14, 4)]
+        13 => [th(0, 0), gh(1), sl(2, 2), po(4, 4), gh(5), th(6, 0), sl(8, 2), po(10, 4), th(12, 0), gh(13), po(14, 4)]
+        14 => [sl(0, 0), gh(1), gh(2), th(3, 0), po(4, 4), gh(5), sl(6, 2), gh(7), th(8, 0), gh(9), po(10, 4), th(11, 3), sl(12, 0), gh(13), po(14, 4), gh(15)]
+        // Doble pulgar
+        15 => [th(0, 0), up(1, 0), po(2, 4), gh(3), th(4, 0), up(5, 0), po(6, 4), gh(7), th(8, 0), up(9, 0), po(10, 4), gh(11), th(12, 0), up(13, 0), po(14, 4), gh(15)]
+        16 => [th(0, 0), up(1, 2), po(2, 4), gh(3), th(4, 0), up(5, 2), po(6, 4), th(7, 3), th(8, 0), up(9, 2), po(10, 4), gh(11), th(12, 2), up(13, 3), po(14, 4), gh(15)]
+        17 => [th(0, 0), up(1, 0), th(2, 0), up(3, 0), po(4, 4), gh(5), th(6, 0), po(7, 4), th(8, 2), up(9, 2), th(10, 2), up(11, 2), po(12, 4), gh(13), th(14, 3), po(15, 4)]
+        // Mano izquierda
+        18 => [th(0, 0), th(2, 0), lh(4), th(6, 0), th(8, 0), th(10, 2), lh(12), th(14, 3)]
+        19 => [th(0, 0), lh(1), po(2, 4), lh(3), th(4, 0), lh(5), po(6, 4), lh(7), th(8, 3), lh(9), po(10, 4), lh(11), th(12, 2), lh(13), po(14, 4), lh(15)]
+        20 => [th(0, 0), gh(1), lh(2), po(3, 4), th(4, 0), lh(5), gh(6), po(7, 4), th(8, 0), gh(9), lh(10), po(11, 4), th(12, 3), ha(13, 4), lh(14), po(15, 4)]
+        // Funk
+        21 => [th(0, 0), gh(2), po(3, 4), th(5, 0), lh(6), po(7, 4), th(8, 0), gh(9), th(10, 3), ha(11, 4), lh(12), po(14, 4)]
+        22 => [th(0, 0), po(2, 4), gh(3), th(4, 3), ha(5, 4), gh(6), po(7, 4), th(8, 0), gh(9), po(10, 4), pu(11, 3), th(12, 2), gh(13), th(14, 1), po(15, 4)]
+        23 => [th(0, 0), gh(1), lh(2), po(3, 4), gh(4), th(5, 0), th(6, 2), po(7, 4), lh(8), th(9, 0), gh(10), po(11, 4), th(12, 3), ha(13, 4), gh(14), po(15, 4)]
+        // Disco
+        24 => [th(0, 0), po(2, 4), gh(3), th(4, 0), po(6, 4), gh(7), th(8, 0), po(10, 4), gh(11), th(12, 0), po(14, 4), po(15, 4)]
+        25 => [th(0, 0), gh(1), po(2, 4), gh(3), th(4, 2), gh(5), po(6, 4), gh(7), th(8, 3), gh(9), po(10, 4), gh(11), th(12, 2), gh(13), po(14, 4), gh(15)]
+        _ => [th(0, 0), po(2, 4), po(3, 4), th(4, 0), po(6, 4), po(7, 4), th(8, 3), po(10, 4), po(11, 4), th(12, 2), po(14, 4), po(15, 4)]
+    })
+}
+
+test "every exercise is a full, ordered bar" {
+    for cat in 0..10u64 {
+        assert slap_names(cat).len() == SLAP_PER_CATEGORY
+        for ex in 0..SLAP_PER_CATEGORY {
+            let hits = slap_hits(cat, ex)
+            assert hits.len() > 0
+            assert hits[0].at == 0
+            for i in 0..hits.len() {
+                assert hits[i].len >= 1
+                assert hits[i].at + hits[i].len <= STEPS
+                assert hits[i].tech >= TECH_THUMB && hits[i].tech <= TECH_LHAND
+                if i > 0 {
+                    assert hits[i].at > hits[i - 1].at
+                }
+            }
+        }
+    }
+}
+
+test "each category uses its technique" {
+    let found = [false, false, false, false, false, false, false, false, false, false]
+    // Category -> the technique it is about.
+    let want = [TECH_HAMMER, TECH_THUMB, TECH_POP, TECH_GHOST, TECH_HAMMER, TECH_SLIDE, TECH_UP, TECH_LHAND, TECH_POP, TECH_POP]
+    for cat in 0..10u64 {
+        for ex in 0..SLAP_PER_CATEGORY {
+            for h in slap_hits(cat, ex) {
+                if h.tech == want[cat] {
+                    found[cat] = true
+                }
+            }
+        }
+    }
+    for cat in 0..10u64 {
+        assert found[cat]
+    }
+    let pulls = slap_hits(4, 1)
+    assert pulls[2].tech == TECH_PULL
+}
+
+test "notes ring until the next hit" {
+    let h = slap_hits(1, 0)
+    assert h[0].len == 4
+    let g = slap_hits(3, 0)
+    assert g[1].len == 1
+    assert slap_bpm(1, 0) == 70
+    assert slap_bpm(9, 2) == 110
+    assert tech_letter(TECH_POP) == "P"
+}
+
+/// The three patterns from the G minor slap lesson the user supplied, written as degrees so
+/// they play in any key. The notes come from the lesson's fretboard diagrams; the rhythm is
+/// read from its audio, so it is approximate.
+///   Patrón 1: leading tone -> root (on the low string), then the octave popped.
+///   Patrón 2: adds the b7 -> octave on the octave's string.
+///   Patrón 3: the full box: root, 4th and 5th on the next string, b7 and octave.
+priv fn slap_video_hits(ex: u64) -> Vec<Hit> {
+    tied(match ex {
+        0 => [th(0, 0), po(2, 4), gh(3), th(4, 0), po(6, 4), th(7, DEG_LEADING), ha(8, 0), po(10, 4), gh(11), th(12, 0), po(14, 4), th(15, DEG_LEADING)]
+        1 => [th(0, 0), po(2, 3), ha(3, 4), th(4, 0), po(6, 4), th(7, DEG_LEADING), ha(8, 0), po(10, 3), ha(11, 4), th(12, 0), po(14, 4), th(15, DEG_LEADING)]
+        _ => [th(0, 0), po(2, 4), th(4, 6), ha(5, 2), po(6, 3), ha(7, 4), th(8, 0), gh(9), po(10, 4), th(11, DEG_LEADING), ha(12, 0), th(13, 2), po(14, 3), ha(15, 4)]
+    })
+}
+
+priv fn slap_video_tip(ex: u64) -> str {
+    match ex {
+        0 => "Pulgar en la sensible (un traste abajo de la tónica) y hammer a la tónica; después pop en la octava, dos cuerdas arriba."
+        1 => "Igual que el 1, pero el pop cae en la b7 y martillás la octava en la misma cuerda, dos trastes arriba."
+        _ => "La caja completa: tónica, 4.ª y 5.ª en la cuerda siguiente, b7 y octava con pop. Probala con la progresión i–bIII–iv–V."
+    }
+}
+
+test "the video patterns use its notes" {
+    let p1 = slap_hits(0, 0)
+    let lead = false
+    for h in p1 {
+        if h.deg == DEG_LEADING {
+            lead = true
+        }
+    }
+    assert lead
+    let p3 = slap_hits(0, 2)
+    let degs = [false, false, false, false, false, false, false, false]
+    for h in p3 {
+        degs[h.deg] = true
+    }
+    assert degs[0] && degs[6] && degs[2] && degs[3] && degs[4]
+}
+test "every category sits in exactly one group" {
+    let seen = [0u64, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for g in 0..3u64 {
+        let cats = group_cats(g)
+        assert cats.len() <= 4
+        for i in 0..cats.len() {
+            seen[cats[i]] += 1
+            assert slap_group(cats[i]) == g
+            assert cat_index(cats[i]) == i
+        }
+    }
+    for c in 0..10u64 {
+        assert seen[c] == 1
+    }
+    assert group_labels(2)[2] == "Del video"
+}

@@ -1,0 +1,1269 @@
+namespace studio
+
+const CELL_W: f32 = 56.0
+const BOARD_W: f32 = 896.0
+const MAX_BPM: u64 = 240
+
+const MODE_SCALES: u64 = 0
+const MODE_GROOVE: u64 = 1
+const MODE_SLAP: u64 = 2
+const MODE_EAR: u64 = 3
+
+/// Speaker output, in audio_win.c (Windows waveOut). A `[i16]` passes pointer and length.
+/// The bass and the metronome are separate voices, mixed in C.
+extern service BassAudio {
+    fn play(samples: [i16]) -> i32 = "bass_audio_play"
+    fn click(samples: [i16]) -> i32 = "bass_audio_click"
+    fn stop() -> i32 = "bass_audio_stop"
+}
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Root(u64)
+    Scale(u64)
+    ScaleFamily(u64)
+    ScalePick(u64)
+    View(u64)
+    Start(u64)
+    Pattern(u64)
+    Pick(u64, u64)
+    Slower
+    Faster
+    Play
+    Tick(u64)
+    Tone(u64)
+    ToggleSound
+    ToggleClick
+    Position(u64)
+    ToggleChord
+    Instrument(u64)
+    Mode(u64)
+    Groove(u64)
+    Prog(u64)
+    SlapCat(u64)
+    SlapGroup(u64)
+    SlapPick(u64)
+    SlapEx(u64)
+    Swing(u64)
+    Ramp(u64)
+    ToggleCountIn
+    UseTempo
+    EarNew
+    EarRepeat
+    EarTarget(u64)
+}
+
+@derive(Copy)
+pub struct State {
+    root: u64 = 7
+    scale: u64 = 3
+    view: u64 = 0
+    start: u64 = 0
+    pattern: u64 = 2
+    bpm: u64 = 80
+    playing: bool = false
+    step: u64 = 0
+    beat_gen: u64 = 0
+    tone: u64 = 0
+    sound: bool = true
+    click: bool = false
+    pos: u64 = 0
+    chord: bool = false
+    inst: u64 = 0
+    mode: u64 = 0
+    groove: u64 = 0
+    prog: u64 = 0
+    swing: u64 = 0
+    ramp: u64 = 0
+    count_in: bool = true
+    slap_cat: u64 = 0
+    slap_ex: u64 = 0
+    // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
+    loops: u64 = 0
+    counting: u64 = 0
+    // Ear training: the note to find (NONE when there is no question), the last answer
+    // (0 none yet, 1 right, 2 wrong), the pitch class tapped, and the score.
+    seed: u64 = 1
+    ear_string: u64 = 99
+    ear_fret: u64 = 99
+    ear_result: u64 = 0
+    ear_guess: u64 = 0
+    ear_ok: u64 = 0
+    ear_tries: u64 = 0
+    // Last ten answers, newest in bit 0 (1 = right).
+    ear_hist: u64 = 0
+    prefs_failed: bool = false
+}
+
+/// One beat at the given tempo.
+pub fn beat(bpm: u64) -> std.time.Duration {
+    std.time.Duration { ns: 60000000000 / bpm.to_i64() }
+}
+
+/// Grooves and slap run on a sixteenth-note grid; scales step a beat per note.
+fn rhythmic(s: State) -> bool {
+    s.mode == MODE_GROOVE || s.mode == MODE_SLAP
+}
+
+fn hits_of(s: State) -> Vec<Hit> {
+    if s.mode == MODE_SLAP { slap_hits(s.slap_cat, s.slap_ex) } else { groove_hits(s.groove) }
+}
+
+/// Time until the next tick: the count-in is straight sixteenths; grooves and slap swing.
+fn tick_len(s: State) -> std.time.Duration {
+    let b = beat(s.bpm)
+    if s.counting > 0 {
+        return std.time.Duration { ns: b.ns / 4 }
+    }
+    if rhythmic(s) { std.time.Duration { ns: sixteenth_ns(b.ns, s.swing, s.step % STEPS) } } else { b }
+}
+
+/// Row height per string: rows get a little shorter as strings are added, so the neck fits.
+pub fn cell_h(inst: u64) -> f32 {
+    if inst == 0 { 42.0 } else if inst == 1 { 36.0 } else { 32.0 }
+}
+
+pub fn board_h(inst: u64) -> f32 {
+    string_count(inst).to_f32() * cell_h(inst)
+}
+
+fn note_label(s: State, string: u64, fret: u64, lo: u64) -> str {
+    let pc = pitch_class(s.inst, string, fret)
+    if s.mode == MODE_EAR && s.ear_result == 0 && pc != s.root {
+        return "?"
+    }
+    if s.view == 1 {
+        return degree_name(s.scale, interval(s.root, pc))
+    }
+    if s.view == 2 && in_window(fret, lo) {
+        return "${finger(fret, lo)}"
+    }
+    NOTE_NAMES[pc].clone()
+}
+
+fn notes_of(s: State) -> Vec<NotePos> {
+    pattern(s.root, s.scale, s.inst, s.start, s.pos, s.pattern)
+}
+
+/// What a hit shows in the rhythm strip: its degree, and in slap mode its technique.
+fn strip_label(mode: u64, scale: u64, h: Hit) -> str {
+    if mode != MODE_SLAP {
+        return degree_label(scale, h.deg)
+    }
+    let letter = tech_letter(h.tech)
+    if is_percussive(h.tech) { letter } else { "${letter} ${degree_label(scale, h.deg)}" }
+}
+
+/// The scale notes inside the current hand position, other than the root: the ear-training pool.
+fn ear_choices(s: State) -> Vec<NotePos> {
+    let lo = window_start(s.root, s.scale, s.inst, s.start, s.pos)
+    let out: Vec<NotePos> = []
+    for string in 0..string_count(s.inst) {
+        for f in 0..=FRETS {
+            let pc = pitch_class(s.inst, string, f)
+            if in_window(f, lo) && in_scale(s.root, s.scale, pc) && pc != s.root {
+                out.push(NotePos { string: string, fret: f, midi: open_midi(s.inst, string) + f })
+            }
+        }
+    }
+    out
+}
+
+fn has_pos(ps: [NotePos], string: u64, fret: u64) -> bool {
+    for p in ps {
+        if p.string == string && p.fret == fret {
+            return true
+        }
+    }
+    false
+}
+
+fn ear_root_midi(s: State) -> u64 {
+    open_midi(s.inst, s.start) + root_fret(s.root, s.inst, s.start)
+}
+
+fn reset_ear(mut s: State) {
+    s.ear_string = NONE
+    s.ear_fret = NONE
+    s.ear_result = 0
+}
+
+/// The looks of one segmented selector: the track and its chosen and other options.
+@derive(Copy)
+struct SegLook {
+    track: ui.StyleId
+    on: ui.StyleId
+    off: ui.StyleId
+}
+
+/// A compact segmented selector (Windows 11 style): options sit in one rounded track, as wide
+/// as their labels, and the chosen one is lit with the accent.
+fn segs(mut v: ui.View<Msg>, key: str, labels: [str], choice: u64, look: SegLook, pick: |u64| -> Msg) {
+    v.row(key, ui.Box { w: .Hug, gap: 2.0, align: .Center, style: look.track }) { mut v =>
+        for i in 0..labels.len() {
+            v.button_styled("o${i}", labels[i].clone(), if i == choice { look.on } else { look.off }, pick(i))
+        }
+    }
+}
+
+/// Like `segs`, but breaks the options into several tracks of at most `max_chars` letters each,
+/// for long lists such as a scale family.
+fn segs_wrap(mut v: ui.View<Msg>, key: str, labels: [str], choice: u64, look: SegLook, max_chars: u64, pick: |u64| -> Msg) {
+    let i: u64 = 0
+    let row: u64 = 0
+    while i < labels.len() {
+        let first = i
+        let chars: u64 = 0
+        let end = i
+        while end < labels.len() && (end == first || chars + labels[end].len() <= max_chars) {
+            chars += labels[end].len()
+            end += 1
+        }
+        v.row("${key}_${row}", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: look.track }) { mut v =>
+            for k in first..end {
+                v.button_styled("o${k}", labels[k].clone(), if k == choice { look.on } else { look.off }, pick(k))
+            }
+        }
+        i = end
+        row += 1
+    }
+}
+
+/// A row label of the fixed width every left-labelled row shares.
+fn label(mut v: ui.View<Msg>, text: str, st: ui.StyleId) {
+    v.col("l", ui.Box { w: .Fixed { pt: 84.0 } }) { mut v => v.text("t", text, st) }
+}
+
+/// A colour swatch and its caption, for the legends.
+fn chip(mut v: ui.View<Msg>, key: str, swatch: ui.StyleId, text: str, st: ui.StyleId) {
+    v.row(key, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        v.col("sw", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: swatch }) { mut _v => }
+        v.text("t", text, st)
+    }
+}
+
+/// Bit  of x.
+fn bit_of(x: u64, b: u64) -> bool {
+    let y = x
+    for _ in 0..b {
+        y = y / 2
+    }
+    y % 2 == 1
+}
+
+/// Marker frets: one dot, or two at the octave.
+fn is_marker(f: u64) -> bool {
+    f == 3 || f == 5 || f == 7 || f == 9 || f == 12 || f == 15
+}
+
+/// Strings and frets for `n` strings of height `ch`, over the wood gradient; notes are drawn
+/// over it as buttons and the position dots sit under the neck.
+fn paint_board(mut c: ui.canvas.Ctx, n: u64, ch: f32) {
+    let bh = n.to_f32() * ch
+    let grain = ui.Color.srgb(20u8, 12u8, 8u8, 0.22)
+    let fret_shadow = ui.Color.srgb(10u8, 6u8, 4u8, 0.45)
+    let fret_ink = ui.Color.srgb(196u8, 190u8, 178u8, 0.9)
+    let nut_ink = ui.Color.srgb(240u8, 230u8, 206u8, 1.0)
+    let string_shadow = ui.Color.srgb(10u8, 6u8, 4u8, 0.5)
+    let string_ink = ui.Color.srgb(222u8, 206u8, 172u8, 0.95)
+    // Wood grain: a few long, faint, slightly bent lines.
+    for k in 0..7u64 {
+        let y0 = (k.to_f32() + 0.5) * bh / 7.0
+        let bend: f32 = if k % 2 == 0 { 3.0 } else { -3.0 }
+        c.quad_bezier(ui.canvas.Pt.new(0.0, y0), ui.canvas.Pt.new(BOARD_W * 0.5, y0 + bend), ui.canvas.Pt.new(BOARD_W, y0 - bend * 0.5), ui.canvas.StrokeStyle { width: 1.0, ink: grain })
+    }
+    for f in 0..=FRETS {
+        let x = (f + 1).to_f32() * CELL_W
+        if f == 0 {
+            c.line(ui.canvas.Pt.new(x, 0.0), ui.canvas.Pt.new(x, bh), ui.canvas.StrokeStyle { width: 8.0, ink: nut_ink })
+        } else {
+            c.line(ui.canvas.Pt.new(x + 1.5, 2.0), ui.canvas.Pt.new(x + 1.5, bh - 2.0), ui.canvas.StrokeStyle { width: 2.0, ink: fret_shadow })
+            c.line(ui.canvas.Pt.new(x, 2.0), ui.canvas.Pt.new(x, bh - 2.0), ui.canvas.StrokeStyle { width: 2.5, ink: fret_ink })
+        }
+    }
+    // Row 0 is the highest string: gauges grow toward the low strings.
+    for r in 0..n {
+        let y = (r.to_f32() + 0.5) * ch
+        let w = 1.0 + r.to_f32() * 0.7
+        c.line(ui.canvas.Pt.new(CELL_W * 0.5, y + 1.5), ui.canvas.Pt.new(BOARD_W, y + 1.5), ui.canvas.StrokeStyle { width: w, ink: string_shadow })
+        c.line(ui.canvas.Pt.new(CELL_W * 0.5, y), ui.canvas.Pt.new(BOARD_W, y), ui.canvas.StrokeStyle { width: w, ink: string_ink })
+    }
+}
+
+/// Position dots under the neck, where the notes never cover them.
+fn paint_dots(mut c: ui.canvas.Ctx) {
+    let dot = ui.canvas.StrokeStyle { width: 6.0, ink: ui.Color.srgb(240u8, 164u8, 48u8, 0.75) }
+    for f in [3u64, 5, 7, 9, 15] {
+        c.arc(ui.canvas.Pt.new((f.to_f32() + 0.5) * CELL_W, 5.0), 3.0, 0.0, 6.2832, dot)
+    }
+    c.arc(ui.canvas.Pt.new(12.5 * CELL_W - 7.0, 5.0), 3.0, 0.0, 6.2832, dot)
+    c.arc(ui.canvas.Pt.new(12.5 * CELL_W + 7.0, 5.0), 3.0, 0.0, 6.2832, dot)
+}
+
+/// A point 	 along the logo's strings and o across them, around the tile's centre (24 degrees up).
+fn logo_pt(s: f32, t: f32, o: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(s * 0.5 + 0.9135 * t + 0.4067 * o, s * 0.5 - 0.4067 * t + 0.9135 * o)
+}
+
+/// The logo mark (the same drawing as assets\logo.png): four strings rising to the right over
+/// a nut and two frets, an amber note and a teal one. Drawn into a `s` x `s` tile.
+fn paint_logo(mut c: ui.canvas.Ctx, s: f32) {
+    let gap = s * 0.15
+    let fret = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.srgb(214u8, 200u8, 170u8, 0.6) }
+    c.line(logo_pt(s, s * -0.05, -gap * 2.1), logo_pt(s, s * -0.05, gap * 2.1), fret)
+    c.line(logo_pt(s, s * 0.22, -gap * 2.1), logo_pt(s, s * 0.22, gap * 2.1), fret)
+    c.line(logo_pt(s, s * -0.3, -gap * 2.15), logo_pt(s, s * -0.3, gap * 2.15), ui.canvas.StrokeStyle { width: s * 0.06, ink: ui.Color.srgb(244u8, 232u8, 206u8, 1.0) })
+    for k in 0..4u64 {
+        let o = (k.to_f32() - 1.5) * gap
+        let w = s * (0.02 + 0.01 * k.to_f32())
+        c.line(logo_pt(s, s * -0.3, o), logo_pt(s, s * 1.2, o), ui.canvas.StrokeStyle { width: w, ink: ui.Color.srgb(236u8, 220u8, 186u8, 0.95) })
+    }
+    // Filled discs: a ring as wide as its radius doubled reaches the centre.
+    let r_note = s * 0.12
+    c.arc(logo_pt(s, s * 0.085, -0.5 * gap), r_note * 0.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: r_note, ink: ui.Color.srgb(240u8, 164u8, 48u8, 1.0) })
+    let r_teal = s * 0.08
+    c.arc(logo_pt(s, s * 0.2, 1.5 * gap), r_teal * 0.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: r_teal, ink: ui.Color.srgb(64u8, 208u8, 196u8, 1.0) })
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    // One accent: amber marks what you can act on and what is selected; teal is only "sounding now".
+    let amber = ui.Color.srgb(240u8, 164u8, 48u8, 1.0)
+    let amber_hi = ui.Color.srgb(250u8, 184u8, 84u8, 1.0)
+    let cream = ui.Color.srgb(244u8, 236u8, 218u8, 1.0)
+    let ink = ui.Color.srgb(28u8, 22u8, 18u8, 1.0)
+    let teal = ui.Color.srgb(64u8, 208u8, 196u8, 1.0)
+    let rose = ui.Color.srgb(236u8, 122u8, 104u8, 1.0)
+    let violet = ui.Color.srgb(168u8, 150u8, 236u8, 1.0)
+    let bar_bg = ui.Color.srgb(26u8, 24u8, 22u8, 1.0)
+    let line = cream.with_alpha(0.1)
+    // Windows type ramp: Subtitle 20 semibold, Body 14, Body strong 14 semibold, Caption 12.
+    let app_style = v.style(ui.Style { bg: .Some(t.bg) })
+    let bar_style = v.style(ui.Style { bg: .Some(bar_bg), pad: ui.Insets.xy(24.0, 10.0) })
+    let page_style = v.style(ui.Style { pad: ui.Insets.xy(24.0, 16.0) })
+    let rule = v.style(ui.Style { bg: .Some(line) })
+    let card = v.style(ui.Style { bg: .Some(cream.with_alpha(0.035)), border_w: 1.0, border: .Some(cream.with_alpha(0.08)), radius: 8.0, pad: ui.Insets.xy(16.0, 12.0) })
+    let card_title = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), color: .Some(cream.with_alpha(0.6)) })
+    let title = v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD), color: .Some(cream) })
+    let logo_tile = v.style(ui.Style { radius: 8.0, clip_children: true, border_w: 1.0, border: .Some(amber.with_alpha(0.35)), gradient: .Some(ui.Gradient { from: ui.Color.srgb(70u8, 44u8, 28u8, 1.0), to: ui.Color.srgb(18u8, 14u8, 12u8, 1.0), vertical: true }) })
+    let strong = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(cream) })
+    let muted = v.style(ui.Style { color: .Some(t.muted) })
+    let small = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let body = v.style(ui.Style { color: .Some(cream) })
+    let mono = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_MONO), color: .Some(cream) })
+    let wood_top = ui.Color.srgb(74u8, 50u8, 34u8, 1.0)
+    let wood_bottom = ui.Color.srgb(52u8, 34u8, 24u8, 1.0)
+    let board_style = v.style(ui.Style { radius: 8.0, clip_children: true, gradient: .Some(ui.Gradient { from: wood_top, to: wood_bottom, vertical: true }), shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.45 })
+    // Buttons: 4 pt corners (Fluent controls). Primary is the accent; secondary and off toggles are quiet.
+    let btn = ui.Style { radius: 4.0, pad: ui.Insets.xy(16.0, 8.0), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), animate: true }
+    let btn_primary = v.style(ui.Style { bg: .Some(amber), hover_bg: .Some(amber_hi), color: .Some(ink), shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: 0.35, ..btn })
+    let btn_quiet = v.style(ui.Style { bg: .Some(cream.with_alpha(0.06)), hover_bg: .Some(cream.with_alpha(0.12)), border_w: 1.0, border: .Some(cream.with_alpha(0.16)), color: .Some(cream), ..btn })
+    let btn_on = v.style(ui.Style { bg: .Some(amber.with_alpha(0.2)), hover_bg: .Some(amber.with_alpha(0.28)), border_w: 1.0, border: .Some(amber), color: .Some(amber_hi), ..btn })
+    let btn_square = v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0), bg: .Some(cream.with_alpha(0.06)), hover_bg: .Some(cream.with_alpha(0.12)), border_w: 1.0, border: .Some(cream.with_alpha(0.16)), color: .Some(cream), ..btn })
+    // Segmented selectors.
+    let seg_opt = ui.Style { radius: 4.0, pad: ui.Insets.xy(10.0, 6.0), font: ui.Font.sized(14.0, ui.FACE_REGULAR), animate: true }
+    let look = SegLook {
+        track: v.style(ui.Style { bg: .Some(cream.with_alpha(0.05)), border_w: 1.0, border: .Some(cream.with_alpha(0.08)), radius: 6.0, pad: ui.Insets.xy(3.0, 3.0) })
+        on: v.style(ui.Style { bg: .Some(amber.with_alpha(0.22)), hover_bg: .Some(amber.with_alpha(0.3)), border_w: 1.0, border: .Some(amber.with_alpha(0.9)), color: .Some(amber_hi), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), ..seg_opt })
+        off: v.style(ui.Style { bg: .Some(cream.with_alpha(0.0)), hover_bg: .Some(cream.with_alpha(0.08)), color: .Some(cream.with_alpha(0.78)), ..seg_opt })
+    }
+    // Top navigation tabs.
+    let tab = ui.Style { bg: .Some(bar_bg), hover_bg: .Some(cream.with_alpha(0.06)), radius: 4.0, pad: ui.Insets.xy(12.0, 6.0), animate: true }
+    let tab_on = v.style(ui.Style { color: .Some(cream), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), ..tab })
+    let tab_off = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(14.0, ui.FACE_REGULAR), ..tab })
+    let tab_mark = v.style(ui.Style { bg: .Some(amber), radius: 2.0 })
+    // Notes on the neck. Out-of-position notes are small and faint; the sounding one grows.
+    let pad_y: f32 = if s.inst == 2 { 4.0 } else { 5.0 }
+    let pill = ui.Style { radius: 15.0, pad: ui.Insets.xy(9.0, pad_y), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.35, animate: true }
+    let pill_root = v.style(ui.Style { bg: .Some(amber), hover_bg: .Some(amber_hi), color: .Some(ink), ..pill })
+    let pill_in = v.style(ui.Style { bg: .Some(cream), hover_bg: .Some(ui.Color.srgb(255u8, 250u8, 238u8, 1.0)), color: .Some(ink), ..pill })
+    let pill_out = v.style(ui.Style { bg: .Some(cream.with_alpha(0.16)), hover_bg: .Some(cream.with_alpha(0.3)), color: .Some(cream.with_alpha(0.6)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), shadow_alpha: 0.0, ..pill })
+    let pill_play = v.style(ui.Style { bg: .Some(teal), color: .Some(ink), scale: 1.18, shadow_blur: 10.0, shadow_alpha: 0.6, ..pill })
+    let fret_num = v.style(ui.Style { color: .Some(t.subtle), font: ui.Font.sized(11.0, ui.FACE_MONO) })
+    let fret_mark = v.style(ui.Style { color: .Some(cream.with_alpha(0.85)), font: ui.Font.sized(11.0, ui.FACE_MONO) })
+    // Legend swatches and the rhythm strip, coloured by technique.
+    let sw = ui.Style { radius: 6.0 }
+    let sw_root = v.style(ui.Style { bg: .Some(amber), ..sw })
+    let sw_in = v.style(ui.Style { bg: .Some(cream), ..sw })
+    let sw_out = v.style(ui.Style { bg: .Some(cream.with_alpha(0.25)), ..sw })
+    let sw_play = v.style(ui.Style { bg: .Some(teal), ..sw })
+    let sw_pop = v.style(ui.Style { bg: .Some(rose), ..sw })
+    let sw_lig = v.style(ui.Style { bg: .Some(violet), ..sw })
+    let sw_mute = v.style(ui.Style { bg: .Some(cream.with_alpha(0.45)), ..sw })
+    let cell_st = ui.Style { radius: 4.0, animate: true }
+    let strip_hit = v.style(ui.Style { bg: .Some(amber.with_alpha(0.9)), ..cell_st })
+    let strip_pop = v.style(ui.Style { bg: .Some(rose), ..cell_st })
+    let strip_lig = v.style(ui.Style { bg: .Some(violet), ..cell_st })
+    let strip_mute = v.style(ui.Style { bg: .Some(cream.with_alpha(0.45)), ..cell_st })
+    let strip_now = v.style(ui.Style { bg: .Some(teal), scale: 1.08, ..cell_st })
+    let strip_beat = v.style(ui.Style { bg: .Some(cream.with_alpha(0.08)), ..cell_st })
+    let strip_rest = v.style(ui.Style { bg: .Some(cream.with_alpha(0.025)), ..cell_st })
+    let strip_dark = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
+    // Ear-training history.
+    let hist = ui.Style { radius: 4.0, pad: ui.Insets.xy(7.0, 2.0), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }
+    let hist_ok = v.style(ui.Style { bg: .Some(amber), color: .Some(ink), ..hist })
+    let hist_bad = v.style(ui.Style { bg: .Some(cream.with_alpha(0.12)), color: .Some(cream.with_alpha(0.7)), ..hist })
+
+    let n = string_count(s.inst)
+    let ch = cell_h(s.inst)
+    let bh = board_h(s.inst)
+    let lo = window_start(s.root, s.scale, s.inst, s.start, s.pos)
+    let notes = notes_of(s)
+    let rhythm = rhythmic(s)
+    let slap = s.mode == MODE_SLAP
+    let ear = s.mode == MODE_EAR
+    let hits = hits_of(s)
+    let chords = prog_chords(s.prog, s.scale)
+    let bars = chords.len()
+    let bar = if rhythm { (s.step / STEPS) % bars } else { 0 }
+    let local = if rhythm { s.step % STEPS } else { 0 }
+    let cur = chords[bar]
+    let next = chords[(bar + 1) % bars]
+    let croot = chord_root(s.root, cur)
+    let running = s.playing && s.counting == 0
+    let sounding = if rhythm && running { sounding_at(hits, local) } else { NONE }
+    let has_current = running && (if rhythm { sounding != NONE && !is_percussive(hits[sounding].tech) } else if s.mode == MODE_SCALES { s.step < notes.len() } else { false })
+    let current = if !has_current {
+        NotePos { string: 99, fret: 99, midi: 0 }
+    } else if rhythm {
+        chord_note(s.root, cur, s.inst, s.start, hits[sounding].deg)
+    } else {
+        notes[s.step]
+    }
+    // In grooves and slap, the notes the exercise plays over the current chord: its hand shape.
+    let shape: Vec<NotePos> = []
+    if rhythm {
+        for h in hits {
+            if !is_percussive(h.tech) {
+                shape.push(chord_note(s.root, cur, s.inst, s.start, h.deg))
+            }
+        }
+    }
+    let start_labels: Vec<str> = []
+    for i in 0..3u64 {
+        start_labels.push("Desde la ${string_name(s.inst, i)}")
+    }
+    let target_pc = if s.ear_string != NONE { pitch_class(s.inst, s.ear_string, s.ear_fret) } else { 0 }
+    let group = slap_group(s.slap_cat)
+    let fam = scale_family(s.scale)
+
+    v.col("app", ui.Box { h: .Fill, style: app_style }) { mut v =>
+        // Top bar: where you are (the four practice modes) and what is global (sound).
+        v.row("top", ui.Box { align: .Center, gap: 12.0, style: bar_style }) { mut v =>
+            v.stack("logo", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, style: logo_tile }) { mut v =>
+                v.canvas_static("mark", ui.Size { w: 32.0, h: 32.0 }) { mut c => paint_logo(mut c, 32.0) }
+            }
+            v.text("title", "Bajo Studio", title)
+            v.spacer("t_gap", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+            for i in 0..MODE_NAMES.len() {
+                v.col("tab${i}", ui.Box { w: .Hug, align: .Center, gap: 2.0 }) { mut v =>
+                    v.button_styled("b", MODE_NAMES[i].clone(), if s.mode == i { tab_on } else { tab_off }, Msg.Mode(i))
+                    v.col("mark", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 3.0 }, style: if s.mode == i { tab_mark } else { ui.StyleId.none() } }) { mut _v => }
+                }
+            }
+            v.space()
+            v.text("key", "${NOTE_NAMES[s.root]} ${SCALE_NAMES[s.scale]} · ${INSTRUMENT_NAMES[s.inst]}", strong)
+            v.button_styled("snd", "Sonido", if s.sound { btn_on } else { btn_quiet }, Msg.ToggleSound)
+        }
+        v.col("top_rule", ui.Box { h: .Fixed { pt: 1.0 }, style: rule }) { mut _v => }
+
+        v.scroll("page", ui.Box { h: .Fill, style: page_style }) { mut v =>
+        v.col("root", ui.Box { gap: 14.0 }) { mut v =>
+            v.col("neck", ui.Box { gap: 6.0 }) { mut v =>
+                // Neck header: what the colours mean, and the chord toggle, which acts on them.
+                v.row("legend", ui.Box { w: .Fixed { pt: BOARD_W }, align: .Center, gap: 18.0 }) { mut v =>
+                    if ear {
+                        chip(mut v, "k0", sw_root, "Tónica", small)
+                        chip(mut v, "k1", sw_in, "Por adivinar", small)
+                        chip(mut v, "k2", sw_out, "Fuera de la posición", small)
+                        chip(mut v, "k3", sw_play, "Respuesta", small)
+                    } else if rhythm {
+                        chip(mut v, "k0", sw_root, "Tónica del acorde", small)
+                        chip(mut v, "k1", sw_in, if s.chord { "Notas del acorde" } else { "Notas del ejercicio" }, small)
+                        chip(mut v, "k2", sw_out, "Resto de la escala", small)
+                        chip(mut v, "k3", sw_play, "Suena ahora", small)
+                    } else {
+                        chip(mut v, "k0", sw_root, "Tónica", small)
+                        chip(mut v, "k1", sw_in, if s.chord { "Notas del acorde" } else { "En la posición" }, small)
+                        chip(mut v, "k2", sw_out, if s.chord { "Resto de la escala" } else { "Fuera de la posición" }, small)
+                        chip(mut v, "k3", sw_play, "Suena ahora", small)
+                    }
+                    v.space()
+                    if !ear {
+                        v.button_styled("chord_sw", "Resaltar acorde", if s.chord { btn_on } else { btn_quiet }, Msg.ToggleChord)
+                    }
+                }
+                v.stack("board${n}", ui.Box { w: .Fixed { pt: BOARD_W }, h: .Fixed { pt: bh }, style: board_style }) { mut v =>
+                    v.canvas_static("wires", ui.Size { w: BOARD_W, h: bh }) { mut c => paint_board(mut c, n, ch) }
+                    v.col("cells", ui.Box { w: .Fixed { pt: BOARD_W }, h: .Fixed { pt: bh } }) { mut v =>
+                        for r in 0..n {
+                            let string = n - 1 - r
+                            v.row("s${string}", ui.Box { w: .Fixed { pt: BOARD_W }, h: .Fixed { pt: ch } }) { mut v =>
+                                for f in 0..=FRETS {
+                                    v.col("f${f}", ui.Box { w: .Fixed { pt: CELL_W }, h: .Fixed { pt: ch }, align: .Center, justify: .Center }) { mut v =>
+                                        let pc = pitch_class(s.inst, string, f)
+                                        let follow = rhythm && s.chord
+                                        let in_chord = follow && is_chord_tone(croot, cur.scale, pc)
+                                        let in_shape = has_pos(shape, string, f)
+                                        if in_scale(s.root, s.scale, pc) || in_chord || in_shape {
+                                            let playing_here = has_current && current.string == string && current.fret == f
+                                            let is_target = ear && s.ear_result != 0 && s.ear_string == string && s.ear_fret == f
+                                            let st = if playing_here || is_target {
+                                                pill_play
+                                            } else if follow {
+                                                if pc == croot { pill_root } else if in_chord { pill_in } else { pill_out }
+                                            } else if rhythm {
+                                                if !in_shape { pill_out } else if pc == croot { pill_root } else { pill_in }
+                                            } else if pc == s.root {
+                                                pill_root
+                                            } else if s.chord && !ear && !is_chord_tone(s.root, s.scale, pc) {
+                                                pill_out
+                                            } else if in_window(f, lo) {
+                                                pill_in
+                                            } else {
+                                                pill_out
+                                            }
+                                            v.button_styled("n", note_label(s, string, f, lo), st, Msg.Pick(string, f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                v.row("frets", ui.Box { w: .Fixed { pt: BOARD_W } }) { mut v =>
+                    for f in 0..=FRETS {
+                        v.col("n${f}", ui.Box { w: .Fixed { pt: CELL_W }, align: .Center }) { mut v =>
+                            v.text("t", "${f}", if is_marker(f) { fret_mark } else { fret_num })
+                        }
+                    }
+                }
+                v.canvas_static("dots", ui.Size { w: BOARD_W, h: 10.0 }) { mut c => paint_dots(mut c) }
+                if rhythm {
+                    v.row("rhythm", ui.Box { w: .Fixed { pt: BOARD_W }, align: .Center, gap: 0.0 }) { mut v =>
+                        v.col("label", ui.Box { w: .Fixed { pt: 116.0 } }) { mut v =>
+                            if bars > 1 {
+                                v.text("t", "${bar_chord_name(s.root, cur)} → ${bar_chord_name(s.root, next)}", strong)
+                            } else {
+                                v.text("t", "${bar_chord_name(s.root, cur)} · 1 compás", strong)
+                            }
+                        }
+                        for k in 0..STEPS {
+                            if k > 0 && k % 4 == 0 {
+                                v.spacer("gap${k}", .Fixed { pt: 8.0 }, .Fixed { pt: 4.0 })
+                            }
+                            let starts = starting_at(hits, k)
+                            let held = sounding_at(hits, k)
+                            let label_text = if starts != NONE { strip_label(s.mode, cur.scale, hits[starts]) } else if held != NONE { "–" } else { "·" }
+                            let now = running && k == local
+                            let tech = if starts != NONE { hits[starts].tech } else { TECH_FINGER }
+                            let cell = if now {
+                                strip_now
+                            } else if starts == NONE {
+                                if k % 4 == 0 { strip_beat } else { strip_rest }
+                            } else if is_percussive(tech) {
+                                strip_mute
+                            } else if tech == TECH_POP {
+                                strip_pop
+                            } else if tech == TECH_HAMMER || tech == TECH_PULL || tech == TECH_SLIDE {
+                                strip_lig
+                            } else {
+                                strip_hit
+                            }
+                            let text_style = if now || starts != NONE { strip_dark } else { muted }
+                            v.col("k${k}", ui.Box { w: .Fixed { pt: 47.0 }, align: .Center }) { mut v =>
+                                v.col("c", ui.Box { w: .Fixed { pt: 42.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: cell }) { mut v =>
+                                    v.text("t", label_text, text_style)
+                                }
+                            }
+                        }
+                    }
+                    if slap {
+                        v.row("strip_legend", ui.Box { gap: 18.0, align: .Center }) { mut v =>
+                            chip(mut v, "t", sw_root, "T pulgar · U hacia arriba", small)
+                            chip(mut v, "p", sw_pop, "P pop", small)
+                            chip(mut v, "l", sw_lig, "H hammer · L pull-off · S slide", small)
+                            chip(mut v, "x", sw_mute, "x nota muerta · M mano izquierda", small)
+                        }
+                    } else {
+                        v.text("strip_legend", "Los números son grados del acorde: 1 tónica, 3 tercera, 5 quinta, 7 séptima, 8 octava.", small)
+                    }
+                }
+            }
+
+            if slap {
+                v.col("c_slap", ui.Box { gap: 8.0, style: card }) { mut v =>
+                    v.text("h", "EJERCICIO DE SLAP", card_title)
+                    v.row("r_tech", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                        label(mut v, "Técnica", muted)
+                        segs(mut v, "group", SLAP_GROUPS, group, look) { i => Msg.SlapGroup(i) }
+                        segs(mut v, "cats${group}", group_labels(group), cat_index(s.slap_cat), look) { i => Msg.SlapPick(i) }
+                    }
+                    v.row("r_ex", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                        label(mut v, "Ejercicio", muted)
+                        segs(mut v, "ex${s.slap_cat}", slap_names(s.slap_cat), s.slap_ex, look) { i => Msg.SlapEx(i) }
+                        v.button_styled("use_bpm", "Usar ${slap_bpm(s.slap_cat, s.slap_ex)} BPM", btn_quiet, Msg.UseTempo)
+                    }
+                    v.row("r_prog", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                        label(mut v, "Progresión", muted)
+                        segs(mut v, "prog", PROGRESSION_NAMES, s.prog, look) { i => Msg.Prog(i) }
+                    }
+                    v.row("r_tip", ui.Box { gap: 12.0 }) { mut v =>
+                        label(mut v, "", muted)
+                        v.text("tip", slap_tip(s.slap_cat, s.slap_ex), body)
+                    }
+                }
+            }
+
+            if s.mode == MODE_SCALES {
+                v.col("c_mode0", ui.Box { gap: 8.0, style: ui.StyleId.none() }) { mut v =>
+                    v.col("card", ui.Box { gap: 8.0, style: card }) { mut v =>
+                        v.text("h", "RECORRIDO", card_title)
+                        v.row("r_pattern", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                            label(mut v, "Patrón", muted)
+                            segs(mut v, "pattern", PATTERN_NAMES, s.pattern, look) { i => Msg.Pattern(i) }
+                        }
+                        v.row("info", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                            label(mut v, "Notas", muted)
+                            v.col("o_info", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+                                v.text("notes", scale_notes(s.root, s.scale), mono)
+                                v.text("degrees", scale_degrees(s.scale), small)
+                            }
+                            v.spacer("g", .Fixed { pt: 24.0 }, .Fixed { pt: 4.0 })
+                            v.text("chord", "Acorde de la escala: ${chord_name(s.root, s.scale)}", strong)
+                        }
+                    }
+                }
+            }
+            if s.mode == MODE_GROOVE {
+                v.col("c_mode1", ui.Box { gap: 8.0, style: card }) { mut v =>
+                    v.text("h", "GROOVE", card_title)
+                    v.row("r_groove", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                        label(mut v, "Estilo", muted)
+                        segs(mut v, "groove", GROOVE_NAMES, s.groove, look) { i => Msg.Groove(i) }
+                    }
+                    v.row("r_prog", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                        label(mut v, "Progresión", muted)
+                        segs(mut v, "prog", PROGRESSION_NAMES, s.prog, look) { i => Msg.Prog(i) }
+                    }
+                }
+            }
+            if ear {
+                let interval_name = degree_name(s.scale, interval(s.root, target_pc))
+                let ear_msg = if s.ear_string == NONE {
+                    "Tocá «Nueva nota»: suena la tónica y después una nota de la escala dentro de la posición. Buscala en el mástil."
+                } else if s.ear_result == 0 {
+                    "¿Qué nota es? Tocala en el mástil."
+                } else if s.ear_result == 1 {
+                    "¡Bien! Era ${NOTE_NAMES[target_pc]} (${interval_name})."
+                } else {
+                    "No: tocaste ${NOTE_NAMES[s.ear_guess]}. Era ${NOTE_NAMES[target_pc]} (${interval_name})."
+                }
+                let shown = std.num.min(s.ear_tries, 10)
+                v.col("c_mode3", ui.Box { gap: 10.0, style: card }) { mut v =>
+                    v.text("h", "ENTRENAMIENTO DE OÍDO", card_title)
+                    v.text("ear_msg", ear_msg, body)
+                    v.row("hist", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                        label(mut v, "Últimas", muted)
+                        if shown == 0 {
+                            v.text("none", "Todavía no respondiste ninguna.", small)
+                        }
+                        for i in 0..shown {
+                            // Oldest first, so the newest answer lands on the right.
+                            let bit = shown - 1 - i
+                            let ok = bit_of(s.ear_hist, bit)
+                            v.text("h${i}", if ok { "✓" } else { "✗" }, if ok { hist_ok } else { hist_bad })
+                        }
+                        if s.ear_tries > 0 {
+                            v.spacer("g", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+                            v.text("pct", "${s.ear_ok * 100 / s.ear_tries} % de aciertos", strong)
+                        }
+                    }
+                }
+            }
+
+            // Every row: label on the left (84 pt), control after it.
+            v.col("c_key", ui.Box { gap: 8.0, style: card }) { mut v =>
+                v.text("h", "INSTRUMENTO Y TONALIDAD", card_title)
+                v.row("r_inst", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                    label(mut v, "Bajo", muted)
+                    segs(mut v, "inst", INSTRUMENT_NAMES, s.inst, look) { i => Msg.Instrument(i) }
+                    v.text("tuning", "Afinación ${tuning_name(s.inst)}", small)
+                }
+                v.row("r_root", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                    label(mut v, "Tónica", muted)
+                    segs(mut v, "roots", NOTE_NAMES, s.root, look) { i => Msg.Root(i) }
+                }
+                v.row("r_family", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                    label(mut v, "Familia", muted)
+                    segs(mut v, "family", SCALE_FAMILIES, fam, look) { i => Msg.ScaleFamily(i) }
+                }
+                v.row("r_scale", ui.Box { align: .Start, gap: 12.0 }) { mut v =>
+                    v.col("lc", ui.Box { w: .Fixed { pt: 84.0 }, pad: ui.Insets.xy(0.0, 8.0) }) { mut v => v.text("t", "Escala", muted) }
+                    v.col("sc", ui.Box { gap: 6.0 }) { mut v =>
+                        segs_wrap(mut v, "scales${fam}", family_labels(fam), scale_family_index(s.scale), look, 56) { i => Msg.ScalePick(i) }
+                    }
+                }
+                v.row("r_scale_tip", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                    label(mut v, "", muted)
+                    v.text("tip", "${SCALE_TIPS[s.scale]}  ·  ${scale_degrees(s.scale)}", small)
+                }
+            }
+            // How the neck is read, the same in every mode.
+            v.col("c_view", ui.Box { gap: 8.0, style: card }) { mut v =>
+                v.text("h", "VISTA", card_title)
+                v.row("r_view", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                    v.text("l_view", "Mostrar", muted)
+                    segs(mut v, "view", VIEW_NAMES, s.view, look) { i => Msg.View(i) }
+                    v.spacer("g1", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+                    v.text("l_start", "Cuerda", muted)
+                    segs(mut v, "start", start_labels, s.start, look) { i => Msg.Start(i) }
+                    if !rhythm {
+                        v.spacer("g2", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+                        v.text("l_pos", "Posición", muted)
+                        segs(mut v, "pos", POSITION_NAMES, s.pos, look) { i => Msg.Position(i) }
+                    }
+                }
+            }
+
+            if !ear {
+                v.col("c_feel", ui.Box { gap: 8.0, style: card }) { mut v =>
+                    v.text("h", "AJUSTES", card_title)
+                    v.row("feel", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        if rhythm {
+                            v.text("l_swing", "Swing", muted)
+                            segs(mut v, "swing", ["Recto", "Corcheas", "Semicorcheas"], s.swing, look) { i => Msg.Swing(i) }
+                            v.spacer("g1", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+                        }
+                        v.text("l_ramp", "Subir tempo", muted)
+                        segs(mut v, "ramp", RAMP_NAMES, s.ramp, look) { i => Msg.Ramp(i) }
+                        v.text("l_ramp2", "BPM cada ${RAMP_EVERY} vueltas", small)
+                        if !rhythm {
+                            v.spacer("g2", .Fixed { pt: 12.0 }, .Fixed { pt: 4.0 })
+                            v.text("l_tone", "Timbre", muted)
+                            segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) }
+                        }
+                    }
+                    if s.mode == MODE_GROOVE {
+                        v.row("feel2", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                            v.text("l_tone", "Timbre", muted)
+                            segs(mut v, "tone", TONE_NAMES, s.tone, look) { i => Msg.Tone(i) }
+                        }
+                    }
+                }
+            }
+            if s.prefs_failed {
+                v.text("prefs", "No se pudieron guardar las preferencias en %APPDATA%\\BajoStudio.", small)
+            }
+        }
+        }
+
+        // Transport: always visible, same place in every mode.
+        v.col("bottom_rule", ui.Box { h: .Fixed { pt: 1.0 }, style: rule }) { mut _v => }
+        v.row("transport", ui.Box { align: .Center, gap: 10.0, style: bar_style }) { mut v =>
+            if ear {
+                v.button_styled("ear_new", "Nueva nota", btn_primary, Msg.EarNew)
+                v.button_styled("ear_again", "Repetir", btn_quiet, Msg.EarRepeat)
+                v.col("progress", ui.Box { w: .Fixed { pt: 220.0 } }) { mut v =>
+                    v.text("t", "Aciertos: ${s.ear_ok} de ${s.ear_tries}", strong)
+                }
+            } else {
+                v.col("play_box", ui.Box { w: .Fixed { pt: 120.0 } }) { mut v =>
+                    v.button_styled("play", if s.playing { "Detener" } else { "Tocar" }, btn_primary, Msg.Play)
+                }
+                v.button_styled("slower", "−", btn_square, Msg.Slower)
+                v.col("bpm_box", ui.Box { w: .Fixed { pt: 72.0 }, align: .Center }) { mut v =>
+                    v.text("bpm", "${s.bpm} BPM", strong)
+                }
+                v.button_styled("faster", "+", btn_square, Msg.Faster)
+                let progress = if s.playing && s.counting > 0 {
+                    "Cuenta: ${(STEPS - s.counting) / 4 + 1}"
+                } else if rhythm {
+                    if s.playing {
+                        "Compás ${bar + 1}/${bars} · tiempo ${local / 4 + 1}"
+                    } else if bars > 1 {
+                        "${bars} compases"
+                    } else {
+                        "${hits.len()} golpes por compás"
+                    }
+                } else if has_current {
+                    "Nota ${s.step + 1} de ${notes.len()}"
+                } else {
+                    "${notes.len()} notas"
+                }
+                v.col("progress", ui.Box { w: .Fixed { pt: 200.0 } }) { mut v => v.text("t", progress, muted) }
+                v.space()
+                v.button_styled("clk", "Metrónomo", if s.click { btn_on } else { btn_quiet }, Msg.ToggleClick)
+                v.button_styled("count", "Cuenta previa", if s.count_in { btn_on } else { btn_quiet }, Msg.ToggleCountIn)
+            }
+        }
+    }
+}
+
+fn play_pcm(s: State, pcm: [i16]) needs { BassAudio } {
+    if s.sound {
+        let _ = BassAudio.play(pcm)
+    }
+}
+
+/// The metronome tick, on its own voice so it sounds over the bass.
+fn play_click(s: State, accent: bool) needs { BassAudio } {
+    if s.sound {
+        let _ = BassAudio.click(click_tick(accent))
+    }
+}
+
+/// A single note outside the running pattern (a tap on the neck, a tone preview, ear training).
+fn pluck(s: State, midi: u64, len: f32) needs { BassAudio } {
+    if s.mode == MODE_SLAP {
+        play_pcm(s, slap_note(midi, len, TECH_THUMB, 0.8))
+    } else {
+        play_pcm(s, bass_note(midi, len, s.tone, 0.8))
+    }
+}
+
+/// The sound of the current tick in the running pattern, groove or slap exercise.
+fn sound_step(s: State) needs { BassAudio } {
+    if rhythmic(s) {
+        let hits = hits_of(s)
+        let chords = prog_chords(s.prog, s.scale)
+        let bar = (s.step / STEPS) % chords.len()
+        let local = s.step % STEPS
+        if s.click && local % 4 == 0 {
+            play_click(s, local == 0)
+        }
+        let i = starting_at(hits, local)
+        if i != NONE {
+            let h = hits[i]
+            let n = chord_note(s.root, chords[bar], s.inst, s.start, h.deg)
+            let len = std.f32.min(beat_seconds(s.bpm) * 0.25 * h.len.to_f32() * 0.92, 1.5)
+            if s.mode == MODE_SLAP {
+                play_pcm(s, slap_note(n.midi, len, h.tech, 0.8))
+            } else {
+                play_pcm(s, bass_note(n.midi, len, s.tone, 0.8))
+            }
+        }
+        return
+    }
+    let notes = notes_of(s)
+    if s.step < notes.len() {
+        if s.click {
+            play_click(s, s.step % 4 == 0)
+        }
+        let len = std.f32.min(beat_seconds(s.bpm) * 0.95, 1.5)
+        play_pcm(s, bass_note(notes[s.step].midi, len, s.tone, 0.8))
+    }
+}
+
+/// Plays the ear-training question: the root, then (after EarTarget) the hidden note.
+fn ask(mut s: State, mut cmds: ui.Cmds<Msg>) needs { BassAudio } {
+    s.beat_gen += 1
+    pluck(s, ear_root_midi(s), 0.6)
+    cmds.after(std.time.Duration { ns: 750000000 }, Msg.EarTarget(s.beat_gen))
+}
+
+fn stop_playing(mut s: State) needs { BassAudio } {
+    s.playing = false
+    s.counting = 0
+    s.beat_gen += 1
+    let _ = BassAudio.stop()
+}
+
+fn prefs_of(s: State) -> Prefs {
+    Prefs {
+        root: s.root
+        scale: s.scale
+        view: s.view
+        start: s.start
+        pattern: s.pattern
+        bpm: s.bpm
+        tone: s.tone
+        sound: s.sound
+        click: s.click
+        pos: s.pos
+        chord: s.chord
+        inst: s.inst
+        mode: s.mode
+        groove: s.groove
+        prog: s.prog
+        swing: s.swing
+        ramp: s.ramp
+        count_in: s.count_in
+        slap_cat: s.slap_cat
+        slap_ex: s.slap_ex
+    }
+}
+
+fn state_from(p: Prefs, seed: u64) -> State {
+    State {
+        root: p.root
+        scale: p.scale
+        view: p.view
+        start: p.start
+        pattern: p.pattern
+        bpm: p.bpm
+        tone: p.tone
+        sound: p.sound
+        click: p.click
+        pos: p.pos
+        chord: p.chord
+        inst: p.inst
+        mode: p.mode
+        groove: p.groove
+        prog: p.prog
+        swing: p.swing
+        ramp: p.ramp
+        count_in: p.count_in
+        slap_cat: p.slap_cat
+        slap_ex: p.slap_ex
+        seed: seed
+    }
+}
+
+fn store(p: Prefs) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let .Some(dir) = prefs_dir() else { return false }
+    save_prefs_to(dir, p)
+}
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { BassAudio, std.sys.Env, std.sys.Fs } {
+    let before = prefs_of(s)
+    match msg {
+        .Root(i) => {
+            s.root = i
+            s.step = 0
+            reset_ear(mut s)
+        }
+        .Scale(i) => {
+            s.scale = i
+            s.step = 0
+            reset_ear(mut s)
+        }
+        .ScaleFamily(f) => {
+            s.scale = family_scales(f)[0]
+            s.step = 0
+            reset_ear(mut s)
+        }
+        .ScalePick(i) => {
+            let list = family_scales(scale_family(s.scale))
+            if i < list.len() {
+                s.scale = list[i]
+                s.step = 0
+                reset_ear(mut s)
+            }
+        }
+        .View(i) => s.view = i
+        .Start(i) => {
+            s.start = i
+            s.step = 0
+            reset_ear(mut s)
+        }
+        .Pattern(i) => {
+            s.pattern = i
+            s.step = 0
+        }
+        .Instrument(i) => {
+            s.inst = i
+            s.step = 0
+            reset_ear(mut s)
+        }
+        .Mode(i) => {
+            if s.playing {
+                stop_playing(mut s)
+            }
+            s.mode = i
+            s.step = 0
+            reset_ear(mut s)
+        }
+        .Groove(i) => {
+            s.groove = i
+            s.step = 0
+        }
+        .Prog(i) => {
+            s.prog = i
+            s.step = 0
+        }
+        .SlapCat(i) => {
+            s.slap_cat = i
+            s.step = 0
+        }
+        .SlapGroup(g) => {
+            s.slap_cat = group_cats(g)[0]
+            s.slap_ex = 0
+            s.step = 0
+        }
+        .SlapPick(i) => {
+            let cats = group_cats(slap_group(s.slap_cat))
+            if i < cats.len() {
+                s.slap_cat = cats[i]
+                s.step = 0
+            }
+        }
+        .SlapEx(i) => {
+            s.slap_ex = i
+            s.step = 0
+        }
+        .Swing(i) => s.swing = i
+        .Ramp(i) => s.ramp = i
+        .ToggleCountIn => s.count_in = !s.count_in
+        .UseTempo => s.bpm = slap_bpm(s.slap_cat, s.slap_ex)
+        .Pick(string, fret) => {
+            let midi = open_midi(s.inst, string) + fret
+            if s.mode == MODE_EAR {
+                pluck(s, midi, 0.9)
+                if s.ear_string != NONE && s.ear_result == 0 {
+                    s.ear_tries += 1
+                    s.ear_hist = (s.ear_hist * 2) % 1024
+                    let want = pitch_class(s.inst, s.ear_string, s.ear_fret)
+                    s.ear_guess = pitch_class(s.inst, string, fret)
+                    if s.ear_guess == want {
+                        s.ear_ok += 1
+                        s.ear_hist += 1
+                        s.ear_result = 1
+                    } else {
+                        s.ear_result = 2
+                    }
+                }
+            } else {
+                s.root = pitch_class(s.inst, string, fret)
+                s.step = 0
+                if !s.playing {
+                    pluck(s, midi, 0.9)
+                }
+            }
+        }
+        .Tone(i) => {
+            s.tone = i
+            if !s.playing {
+                pluck(s, ear_root_midi(s), 0.9)
+            }
+        }
+        .ToggleSound => {
+            s.sound = !s.sound
+            if !s.sound {
+                let _ = BassAudio.stop()
+            }
+        }
+        .ToggleClick => s.click = !s.click
+        .Position(i) => {
+            s.pos = i
+            s.step = 0
+            reset_ear(mut s)
+        }
+        .ToggleChord => s.chord = !s.chord
+        .Slower => {
+            if s.bpm > 40 {
+                s.bpm -= 10
+            }
+        }
+        .Faster => {
+            if s.bpm < MAX_BPM {
+                s.bpm += 10
+            }
+        }
+        .Play => {
+            if s.playing {
+                stop_playing(mut s)
+            } else if s.mode != MODE_EAR {
+                s.beat_gen += 1
+                s.step = 0
+                s.loops = 0
+                s.playing = true
+                if s.count_in {
+                    s.counting = STEPS
+                    play_click(s, true)
+                } else {
+                    s.counting = 0
+                    sound_step(s)
+                }
+                cmds.after(tick_len(s), Msg.Tick(s.beat_gen))
+            }
+        }
+        .Tick(g) => {
+            if s.playing && g == s.beat_gen {
+                if s.counting > 0 {
+                    s.counting -= 1
+                    if s.counting == 0 {
+                        sound_step(s)
+                    } else if s.counting % 4 == 0 {
+                        play_click(s, false)
+                    }
+                } else {
+                    let count = if rhythmic(s) { STEPS * prog_chords(s.prog, s.scale).len() } else { notes_of(s).len() }
+                    let next = if count == 0 { 0 } else { (s.step + 1) % count }
+                    if count > 0 && next == 0 {
+                        s.loops += 1
+                        if s.ramp > 0 && s.loops % RAMP_EVERY == 0 {
+                            s.bpm = std.num.min(s.bpm + ramp_step(s.ramp), MAX_BPM)
+                        }
+                    }
+                    s.step = next
+                    sound_step(s)
+                }
+                cmds.after(tick_len(s), Msg.Tick(g))
+            }
+        }
+        .EarNew => {
+            let choices = ear_choices(s)
+            if choices.len() > 0 {
+                s.seed = lcg(s.seed)
+                let i = (s.seed >> 8) % choices.len()
+                let pick = choices[i]
+                if choices.len() > 1 && pick.string == s.ear_string && pick.fret == s.ear_fret {
+                    pick = choices[(i + 1) % choices.len()]
+                }
+                s.ear_string = pick.string
+                s.ear_fret = pick.fret
+                s.ear_result = 0
+                ask(mut s, mut cmds)
+            }
+        }
+        .EarRepeat => {
+            if s.ear_string != NONE {
+                ask(mut s, mut cmds)
+            }
+        }
+        .EarTarget(g) => {
+            if g == s.beat_gen && s.ear_string != NONE {
+                pluck(s, open_midi(s.inst, s.ear_string) + s.ear_fret, 0.9)
+            }
+        }
+    }
+    let after = prefs_of(s)
+    if after != before {
+        s.prefs_failed = !store(after)
+    }
+    move cmds
+}
+
+/// Instrument picked on the command line (`4`, `5` or `6`), or NONE.
+priv fn inst_from_args(args: [str]) -> u64 {
+    let inst: u64 = NONE
+    for a in args {
+        if a == "5" {
+            inst = 1
+        } else if a == "6" {
+            inst = 2
+        } else if a == "4" {
+            inst = 0
+        }
+    }
+    inst
+}
+
+/// Mode picked on the command line: `groove`, `blues` (a groove over the 12-bar blues),
+/// `slap` or `oido`; NONE when absent.
+priv fn mode_from_args(args: [str]) -> u64 {
+    for a in args {
+        if a == "groove" || a == "blues" {
+            return MODE_GROOVE
+        }
+        if a == "slap" {
+            return MODE_SLAP
+        }
+        if a == "oido" {
+            return MODE_EAR
+        }
+        if a == "escalas" {
+            return MODE_SCALES
+        }
+    }
+    NONE
+}
+
+priv fn prog_from_args(args: [str]) -> u64 {
+    for a in args {
+        if a == "blues" {
+            return 1
+        }
+    }
+    NONE
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let first = initial_state()
+        provide { ui.WindowHost } {
+            provide { BassAudio } {
+                ui.run("Bajo Studio", 960.0, 720.0, first, draw) { mut s, move msg, move cmds => on(mut s, move msg, move cmds) }
+            }
+        }
+    }
+}
+
+/// Saved preferences, then whatever the command line asks for.
+priv fn initial_state() -> State needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let args = std.os.args()
+    let saved = match prefs_dir() {
+        .Some(dir) => load_prefs_from(dir)
+        .None => Prefs {}
+    }
+    let first = state_from(saved, (std.time.wall_ns() % 2147483647).to_u64())
+    let inst = inst_from_args(args)
+    if inst != NONE {
+        first.inst = inst
+    }
+    let mode = mode_from_args(args)
+    if mode != NONE {
+        first.mode = mode
+    }
+    let prog = prog_from_args(args)
+    if prog != NONE {
+        first.prog = prog
+    }
+    first
+}
+test "choices from the command line" {
+    assert inst_from_args([]) == NONE
+    assert inst_from_args(["5"]) == 1
+    assert inst_from_args(["6"]) == 2
+    assert inst_from_args(["4"]) == 0
+    assert mode_from_args(["5", "groove"]) == MODE_GROOVE
+    assert mode_from_args(["slap"]) == MODE_SLAP
+    assert mode_from_args(["oido"]) == MODE_EAR
+    assert mode_from_args(["escalas"]) == MODE_SCALES
+    assert mode_from_args(["5"]) == NONE
+    assert mode_from_args(["blues"]) == MODE_GROOVE
+    assert prog_from_args(["blues"]) == 1
+    assert prog_from_args(["groove"]) == NONE
+}
+
+test "a beat at 60 BPM lasts one second" {
+    assert beat(60).ns == 1000000000
+    assert beat(120).ns == 500000000
+}
+
+test "the neck gets taller with more strings" {
+    assert board_h(0) == 168.0
+    assert board_h(1) == 180.0
+    assert board_h(2) == 192.0
+}
+
+test "preferences round-trip through the state" {
+    let s = State { root: 4, bpm: 130, mode: MODE_SLAP, slap_cat: 3, slap_ex: 2, swing: 1, ramp: 2 }
+    let back = state_from(prefs_of(s), 9)
+    assert prefs_of(back) == prefs_of(s)
+    assert back.seed == 9
+}
+
+test "ear training asks for scale notes in the hand position" {
+    let s = State {}
+    let choices = ear_choices(s)
+    assert choices.len() > 0
+    let lo = window_start(s.root, s.scale, s.inst, s.start, s.pos)
+    for c in choices {
+        let pc = pitch_class(s.inst, c.string, c.fret)
+        assert pc != s.root
+        assert in_scale(s.root, s.scale, pc)
+        assert in_window(c.fret, lo)
+    }
+}
+
+test "slap mode runs on the sixteenth grid" {
+    let s = State { mode: MODE_SLAP, bpm: 60 }
+    assert rhythmic(s)
+    assert tick_len(s).ns == 250000000
+    let counting = State { mode: MODE_SCALES, bpm: 60, counting: 5 }
+    assert tick_len(counting).ns == 250000000
+    assert strip_label(MODE_SLAP, 3, Hit { at: 0, len: 1, deg: 4, tech: TECH_POP }) == "P 8"
+    assert strip_label(MODE_SLAP, 3, Hit { at: 0, len: 1, deg: 0, tech: TECH_GHOST }) == "x"
+}

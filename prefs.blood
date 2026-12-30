@@ -1,0 +1,102 @@
+namespace studio
+
+/// What the app remembers between runs, saved as JSON in %APPDATA%\BajoStudio\prefs.json.
+@derive(Copy, Eq, std.Json)
+pub struct Prefs {
+    root: u64 = 7
+    scale: u64 = 3
+    view: u64 = 0
+    start: u64 = 0
+    pattern: u64 = 2
+    bpm: u64 = 80
+    tone: u64 = 0
+    sound: bool = true
+    click: bool = false
+    pos: u64 = 0
+    chord: bool = false
+    inst: u64 = 0
+    mode: u64 = 0
+    groove: u64 = 0
+    prog: u64 = 0
+    swing: u64 = 0
+    ramp: u64 = 0
+    count_in: bool = true
+    slap_cat: u64 = 0
+    slap_ex: u64 = 0
+}
+
+/// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
+pub fn sanitize(p: Prefs) -> Prefs {
+    Prefs {
+        root: p.root % 12
+        scale: if p.scale < SCALE_NAMES.len() { p.scale } else { 3 }
+        view: if p.view < 3 { p.view } else { 0 }
+        start: if p.start < 3 { p.start } else { 0 }
+        pattern: if p.pattern < PATTERN_NAMES.len() { p.pattern } else { 2 }
+        bpm: std.num.clamp(p.bpm, 40, 240)
+        tone: if p.tone < TONE_NAMES.len() { p.tone } else { 0 }
+        sound: p.sound
+        click: p.click
+        pos: if p.pos < POSITION_NAMES.len() { p.pos } else { 0 }
+        chord: p.chord
+        inst: if p.inst < 3 { p.inst } else { 0 }
+        mode: if p.mode < MODE_NAMES.len() { p.mode } else { 0 }
+        groove: if p.groove < GROOVE_NAMES.len() { p.groove } else { 0 }
+        prog: if p.prog < PROGRESSION_NAMES.len() { p.prog } else { 0 }
+        swing: if p.swing < SWING_NAMES.len() { p.swing } else { 0 }
+        ramp: if p.ramp < RAMP_NAMES.len() { p.ramp } else { 0 }
+        count_in: p.count_in
+        slap_cat: if p.slap_cat < SLAP_CATEGORIES.len() { p.slap_cat } else { 0 }
+        slap_ex: if p.slap_ex < SLAP_PER_CATEGORY { p.slap_ex } else { 0 }
+    }
+}
+
+/// The settings folder, or None when %APPDATA% is not set.
+pub fn prefs_dir() -> Option<str> needs { std.sys.Env } {
+    let .Some(base) = std.sys.Env.var("APPDATA") else { return .None }
+    .Some(std.path.join(base, "BajoStudio"))
+}
+
+/// Reads saved preferences from `dir`; a missing or unreadable file gives the defaults.
+pub fn load_prefs_from(dir: str) -> Prefs needs { std.sys.Fs } {
+    let path = std.path.join(dir, "prefs.json")
+    try {
+        let text = std.sys.Fs.read_text(path)?
+        sanitize(std.json.decode<Prefs>(text)?)
+    } catch {
+        // No file yet, or one this version cannot read: start from the defaults.
+        std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => Prefs {}
+    }
+}
+
+/// Writes preferences to `dir`, creating it. Returns false when the disk refuses.
+pub fn save_prefs_to(dir: str, p: Prefs) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text(std.path.join(dir, "prefs.json"), std.json.encode(p))?
+        true
+    } catch {
+        // Reported to the user by the caller (State.prefs_failed).
+        std.sys.IoError { .. } => false
+    }
+}
+
+test "preferences survive a save and a load" {
+    provide { std.sys.MemFs } {
+        let p = Prefs { root: 2, bpm: 120, inst: 2, mode: 2, slap_cat: 4, slap_ex: 1, click: true }
+        assert save_prefs_to("/cfg/BajoStudio", p)
+        let back = load_prefs_from("/cfg/BajoStudio")
+        assert back == p
+        let none = load_prefs_from("/nowhere")
+        assert none == Prefs {}
+    }
+}
+
+test "bad values fall back to safe ones" {
+    let p = sanitize(Prefs { root: 14, bpm: 999, inst: 7, slap_cat: 30, mode: 9 })
+    assert p.root == 2
+    assert p.bpm == 240
+    assert p.inst == 0
+    assert p.slap_cat == 0
+    assert p.mode == 0
+}

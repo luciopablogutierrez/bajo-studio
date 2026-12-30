@@ -1,0 +1,181 @@
+namespace studio
+
+pub const PROGRESSION_NAMES: [str; 6] = ["Un acorde", "Blues 12", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V"]
+
+/// One bar's chord: its root, in semitones above the key's root, and the scale its notes come
+/// from (an index into SCALE_NAMES), which also gives the chord's quality.
+@derive(Copy, Eq)
+pub struct Chord {
+    offset: u64
+    scale: u64
+}
+
+priv fn chord(offset: u64, scale: u64) -> Chord {
+    Chord { offset: offset, scale: scale }
+}
+
+/// A key is minor when its scale has a minor third and no major third.
+pub fn is_minor_key(scale: u64) -> bool {
+    let m = scale_mask(scale)
+    ((m >> 3) & 1) == 1 && ((m >> 4) & 1) == 0
+}
+
+/// The bars of a progression (see PROGRESSION_NAMES) in a key whose scale is `key_scale`.
+/// Major keys use major (0), mixolydian (6, dominant 7th), minor (1) and dorian (5) chords;
+/// minor keys turn the blues and I–IV–V minor.
+pub fn prog_chords(p: u64, key_scale: u64) -> Vec<Chord> {
+    let minor = is_minor_key(key_scale)
+    if p == 1 {
+        let q: u64 = if minor { 1 } else { 6 }
+        let i = chord(0, q)
+        let iv = chord(5, q)
+        let v = chord(7, q)
+        return [i, i, i, i, iv, iv, i, i, v, iv, i, v]
+    }
+    if p == 2 {
+        if minor {
+            return [chord(0, 1), chord(5, 1), chord(7, 1), chord(5, 1)]
+        }
+        return [chord(0, 0), chord(5, 0), chord(7, 6), chord(5, 0)]
+    }
+    if p == 3 {
+        if minor {
+            return [chord(0, 1), chord(8, 0), chord(3, 0), chord(10, 0)]
+        }
+        return [chord(0, 0), chord(7, 0), chord(9, 1), chord(5, 0)]
+    }
+    if p == 4 {
+        if minor {
+            return [chord(2, 1), chord(7, 6), chord(0, 1), chord(0, 1)]
+        }
+        return [chord(2, 5), chord(7, 6), chord(0, 0), chord(0, 0)]
+    }
+    if p == 5 {
+        // Minor key with the major III and a dominant V (in G minor: Gm, Bb, Cm, D7).
+        if minor {
+            return [chord(0, 1), chord(3, 0), chord(5, 1), chord(7, 6)]
+        }
+        return [chord(0, 0), chord(3, 0), chord(5, 0), chord(7, 6)]
+    }
+    [chord(0, key_scale)]
+}
+
+pub fn chord_root(key_root: u64, c: Chord) -> u64 {
+    (key_root + c.offset) % 12
+}
+
+pub fn bar_chord_name(key_root: u64, c: Chord) -> str {
+    chord_name(chord_root(key_root, c), c.scale)
+}
+
+/// Where to put a chord's root: on the start string or the one above it, at the fret nearest
+/// to `near`, so the hand barely moves when the chord changes.
+pub fn chord_anchor(chord_root_pc: u64, inst: u64, start: u64, near: u64) -> NotePos {
+    let best = NotePos { string: start, fret: root_fret(chord_root_pc, inst, start), midi: 0 }
+    let best_dist: u64 = 99
+    for s in start..(start + 2) {
+        let rf = root_fret(chord_root_pc, inst, s)
+        for f in [rf, rf + 12] {
+            if f <= FRETS {
+                let d = if f > near { f - near } else { near - f }
+                if d < best_dist {
+                    best_dist = d
+                    best = NotePos { string: s, fret: f, midi: open_midi(inst, s) + f }
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Finds `target` in the hand position starting at fret `lo`, from string `from` upward;
+/// otherwise on the lowest string from `from` that reaches it.
+pub fn place(inst: u64, from: u64, lo: u64, target: u64) -> NotePos {
+    for s in from..string_count(inst) {
+        for f in lo..(lo + WINDOW) {
+            if open_midi(inst, s) + f == target {
+                return NotePos { string: s, fret: f, midi: target }
+            }
+        }
+    }
+    for s in from..string_count(inst) {
+        let open = open_midi(inst, s)
+        if target >= open && target - open <= FRETS {
+            return NotePos { string: s, fret: target - open, midi: target }
+        }
+    }
+    NotePos { string: from, fret: lo, midi: open_midi(inst, from) + lo }
+}
+
+/// The note for degree `deg` of a bar's chord, played near the key's root on the start string.
+pub fn chord_note(key_root: u64, c: Chord, inst: u64, start: u64, deg: u64) -> NotePos {
+    let near = root_fret(key_root, inst, start)
+    let a = chord_anchor(chord_root(key_root, c), inst, start, near)
+    let lo = if a.fret == 0 { 0 } else { a.fret - 1 }
+    if deg == DEG_LEADING {
+        // One fret under the root on the same string; on an open root, the root itself.
+        if a.fret == 0 {
+            return a
+        }
+        return NotePos { string: a.string, fret: a.fret - 1, midi: a.midi - 1 }
+    }
+    place(inst, a.string, lo, a.midi + degree_interval(c.scale, deg))
+}
+
+test "blues follows the key" {
+    let major = prog_chords(1, 0)
+    assert major.len() == 12
+    assert bar_chord_name(7, major[0]) == "G7"
+    assert bar_chord_name(7, major[4]) == "C7"
+    assert bar_chord_name(7, major[8]) == "D7"
+    let minor = prog_chords(1, 3)
+    assert bar_chord_name(7, minor[0]) == "Gm7"
+    assert bar_chord_name(7, minor[4]) == "Cm7"
+}
+
+test "other progressions" {
+    assert prog_chords(0, 3).len() == 1
+    assert bar_chord_name(0, prog_chords(3, 0)[2]) == "Am7"
+    assert bar_chord_name(0, prog_chords(4, 0)[0]) == "Dm7"
+    assert bar_chord_name(0, prog_chords(4, 0)[1]) == "G7"
+    assert bar_chord_name(9, prog_chords(3, 1)[1]) == "Fmaj7"
+    assert is_minor_key(3)
+    assert !is_minor_key(6)
+}
+
+test "chord changes stay under the hand" {
+    // Key of G from the E string (G at fret 3): C and D roots go to the A string, frets 3 and 5.
+    let c = chord_anchor(0, 0, 0, 3)
+    assert c.string == 1 && c.fret == 3
+    let d = chord_anchor(2, 0, 0, 3)
+    assert d.string == 1 && d.fret == 5 && d.midi == 38
+    let blues = prog_chords(1, 0)
+    let iv_root = chord_note(7, blues[4], 0, 0, 0)
+    assert iv_root.midi == 36
+    let i_root = chord_note(7, blues[0], 0, 0, 0)
+    assert i_root.string == 0 && i_root.fret == 3
+}
+
+test "the minor progression with a dominant five" {
+    let p = prog_chords(5, 3)
+    assert p.len() == 4
+    assert chord_root(7, p[1]) == 10
+    assert chord_root(7, p[2]) == 0
+    assert bar_chord_name(7, p[3]) == "D7"
+}
+
+test "the video's box shape lands where the diagrams put it" {
+    // G minor from the E string: F# fret 2, G fret 3; C and D on the A string, frets 3 and 5;
+    // F and G on the D string, frets 3 and 5.
+    let one = Chord { offset: 0, scale: 3 }
+    let lead = chord_note(7, one, 0, 0, DEG_LEADING)
+    assert lead.string == 0 && lead.fret == 2 && lead.midi == 30
+    let fourth = chord_note(7, one, 0, 0, 6)
+    assert fourth.string == 1 && fourth.fret == 3
+    let fifth = chord_note(7, one, 0, 0, 2)
+    assert fifth.string == 1 && fifth.fret == 5
+    let seventh = chord_note(7, one, 0, 0, 3)
+    assert seventh.string == 2 && seventh.fret == 3
+    let octave = chord_note(7, one, 0, 0, 4)
+    assert octave.string == 2 && octave.fret == 5
+}

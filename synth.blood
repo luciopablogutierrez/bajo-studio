@@ -1,0 +1,219 @@
+namespace studio
+
+pub const SAMPLE_RATE: u64 = 44100
+
+pub const TONE_NAMES: [str; 3] = ["Cálido", "Brillante", "Con púa"]
+
+/// Equal-tempered frequency of a MIDI note (A4 = 69 = 440 Hz).
+pub fn midi_hz(midi: u64) -> f32 {
+    440.0 * std.f32.exp2((midi.to_f32() - 69.0) / 12.0)
+}
+
+/// Seconds in one beat at the given tempo.
+pub fn beat_seconds(bpm: u64) -> f32 {
+    60.0 / bpm.to_f32()
+}
+
+/// Weight of harmonic `h` (2, 3 or 4) for a tone color.
+priv fn harmonic(tone: u64, h: u64) -> f32 {
+    if tone == 0 {
+        if h == 2 { 0.45 } else if h == 3 { 0.18 } else { 0.06 }
+    } else if tone == 1 {
+        if h == 2 { 0.6 } else if h == 3 { 0.4 } else { 0.25 }
+    } else {
+        if h == 2 { 0.7 } else if h == 3 { 0.55 } else { 0.45 }
+    }
+}
+
+/// Low-pass cutoff in Hz for a tone color.
+priv fn cutoff(tone: u64) -> f32 {
+    if tone == 0 { 700.0 } else if tone == 1 { 1800.0 } else { 3200.0 }
+}
+
+/// Amplitude envelope at time t of a note lasting `len` seconds: 3 ms attack, a decay
+/// toward 45 % of the peak, and a 60 ms fade at the end so notes never click.
+pub fn envelope(t: f32, len: f32, tone: u64) -> f32 {
+    let attack = std.f32.min(t / 0.003, 1.0)
+    let speed: f32 = if tone == 2 { 7.0 } else { 4.0 }
+    let decay = 0.45 + 0.55 * std.f32.exp(-t * speed)
+    let left = len - t
+    let release = std.f32.clamp(left / 0.06, 0.0, 1.0)
+    attack * decay * release
+}
+
+/// One bass note as mono 16-bit PCM at SAMPLE_RATE.
+pub fn bass_note(midi: u64, len: f32, tone: u64, level: f32) -> Vec<i16> {
+    let rate = SAMPLE_RATE.to_f32()
+    let frames = (len * rate).to_i64()
+    let n: u64 = if frames > 0 { frames.to_u64() } else { 0 }
+    let step = std.f32.TAU * midi_hz(midi) / rate
+    let h2 = harmonic(tone, 2)
+    let h3 = harmonic(tone, 3)
+    let h4 = harmonic(tone, 4)
+    let alpha = 1.0 - std.f32.exp(-std.f32.TAU * cutoff(tone) / rate)
+    let drive: f32 = if tone == 2 { 1.8 } else { 1.2 }
+    let out: Vec<i16> = Vec.with_capacity(n)
+    let lp: f32 = 0.0
+    for i in 0..n {
+        let t = i.to_f32() / rate
+        let ph = step * i.to_f32()
+        let x = std.f32.sin(ph) + h2 * std.f32.sin(2.0 * ph) + h3 * std.f32.sin(3.0 * ph) + h4 * std.f32.sin(4.0 * ph)
+        lp = lp + alpha * (x - lp)
+        let y = std.f32.tanh(lp * drive) * envelope(t, len, tone) * level
+        out.push(to_sample(y))
+    }
+    out
+}
+
+priv fn to_sample(y: f32) -> i16 {
+    (std.f32.clamp(y, -1.0, 1.0) * 32000.0).to_i16()
+}
+
+/// The metronome tick: 30 ms of a 1600 Hz blip, higher and louder on the first beat of the bar.
+pub fn click_tick(accent: bool) -> Vec<i16> {
+    let rate = SAMPLE_RATE.to_f32()
+    let hz: f32 = if accent { 2200.0 } else { 1600.0 }
+    let level: f32 = if accent { 0.45 } else { 0.28 }
+    let n = (0.03 * rate).to_u64()
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n {
+        let t = i.to_f32() / rate
+        out.push(to_sample(std.f32.sin(std.f32.TAU * hz * t) * std.f32.exp(-t * 160.0) * level))
+    }
+    out
+}
+
+/// Slap techniques, one per hit (0 is a plain fingered note).
+pub const TECH_FINGER: u64 = 0
+pub const TECH_THUMB: u64 = 1
+pub const TECH_POP: u64 = 2
+pub const TECH_GHOST: u64 = 3
+pub const TECH_HAMMER: u64 = 4
+pub const TECH_PULL: u64 = 5
+pub const TECH_SLIDE: u64 = 6
+pub const TECH_UP: u64 = 7
+pub const TECH_LHAND: u64 = 8
+
+/// Next value of a small linear congruential generator (stays below 2^31, so it never overflows).
+pub fn lcg(x: u64) -> u64 {
+    (x * 1103515245 + 12345) % 2147483648
+}
+
+/// Noise in [-1, 1] from a generator value.
+priv fn noise_of(x: u64) -> f32 {
+    x.to_f32() / 1073741824.0 - 1.0
+}
+
+/// A slapped note. The thumb gives a bright, percussive attack that darkens fast; the pop is
+/// brighter still with a metallic snap; the ghost note is a muted thud with almost no pitch and
+/// the left-hand slap a shorter, drier one; hammer-ons and pull-offs sound without a new attack;
+/// the slide glides up two semitones into the note; the upstroke is a softer thumb.
+pub fn slap_note(midi: u64, len: f32, tech: u64, level: f32) -> Vec<i16> {
+    let rate = SAMPLE_RATE.to_f32()
+    let ghost = tech == TECH_GHOST
+    let hand = tech == TECH_LHAND
+    let muted = ghost || hand
+    let legato = tech == TECH_HAMMER || tech == TECH_PULL
+    let dur = if ghost { std.f32.min(len, 0.07) } else if hand { std.f32.min(len, 0.045) } else { len }
+    let frames = (dur * rate).to_i64()
+    let n: u64 = if frames > 0 { frames.to_u64() } else { 0 }
+    let hz = midi_hz(midi)
+    // Brightness: the low-pass opens to `hi` on the attack and closes toward `lo`.
+    let hi: f32 = if tech == TECH_POP { 6000.0 } else if legato { 1900.0 } else if ghost { 900.0 } else if hand { 2400.0 } else if tech == TECH_UP { 3000.0 } else { 4200.0 }
+    let lo: f32 = if tech == TECH_POP { 1400.0 } else if ghost { 400.0 } else if hand { 900.0 } else { 900.0 }
+    let snap: f32 = if tech == TECH_POP { 0.5 } else if tech == TECH_THUMB { 0.35 } else if tech == TECH_UP { 0.2 } else if ghost { 0.6 } else if hand { 0.9 } else if tech == TECH_PULL { 0.08 } else { 0.0 }
+    let attack_s: f32 = if legato { 0.008 } else if tech == TECH_SLIDE { 0.004 } else { 0.0015 }
+    let decay: f32 = if ghost { 45.0 } else if hand { 80.0 } else if tech == TECH_POP { 5.0 } else { 6.0 }
+    let pitched: f32 = if ghost { 0.25 } else if hand { 0.1 } else { 1.0 }
+    let boost: f32 = if tech == TECH_POP { 1.15 } else if tech == TECH_UP { 0.8 } else if legato { 0.85 } else { 1.0 }
+    let out: Vec<i16> = Vec.with_capacity(n)
+    let lp: f32 = 0.0
+    let ph: f32 = 0.0
+    let seed: u64 = midi * 7919 + 17
+    for i in 0..n {
+        let t = i.to_f32() / rate
+        // A slide starts two semitones flat and reaches the note in 60 ms.
+        let bend = if tech == TECH_SLIDE && t < 0.06 { std.f32.exp2(-2.0 * (1.0 - t / 0.06) / 12.0) } else { 1.0 }
+        ph = ph + std.f32.TAU * hz * bend / rate
+        let x = std.f32.sin(ph) + 0.7 * std.f32.sin(2.0 * ph) + 0.5 * std.f32.sin(3.0 * ph) + 0.35 * std.f32.sin(4.0 * ph) + 0.25 * std.f32.sin(5.0 * ph) + 0.18 * std.f32.sin(6.0 * ph)
+        seed = lcg(seed)
+        let burst = noise_of(seed) * snap * std.f32.exp(-t * 400.0)
+        let cut = lo + (hi - lo) * std.f32.exp(-t * 30.0)
+        let alpha = 1.0 - std.f32.exp(-std.f32.TAU * cut / rate)
+        lp = lp + alpha * (x * pitched + burst - lp)
+        let attack = std.f32.min(t / attack_s, 1.0)
+        let body = 0.3 + 0.7 * std.f32.exp(-t * decay)
+        let release = std.f32.clamp((dur - t) / 0.03, 0.0, 1.0)
+        let env = if muted { attack * std.f32.exp(-t * decay) * release } else { attack * body * release }
+        out.push(to_sample(std.f32.tanh(lp * 1.6) * env * level * boost))
+    }
+    out
+}
+
+/// Biggest absolute sample, for tests.
+priv fn peak(pcm: [i16]) -> i64 {
+    let best: i64 = 0
+    for x in pcm {
+        let a = x.to_i64()
+        let m = if a < 0 { -a } else { a }
+        if m > best {
+            best = m
+        }
+    }
+    best
+}
+
+test "note frequencies" {
+    assert midi_hz(69) == 440.0
+    let a5 = midi_hz(81)
+    assert a5 > 879.9 && a5 < 880.1
+    let e1 = midi_hz(28)
+    assert e1 > 41.1 && e1 < 41.3
+}
+
+test "a bass note has the right length and stays in range" {
+    let pcm = bass_note(33, 0.5, 0, 0.8)
+    assert pcm.len() == 22050
+    let p = peak(pcm)
+    assert p > 8000
+    assert p <= 32000
+}
+
+test "notes start and end silent" {
+    let pcm = bass_note(40, 0.3, 1, 0.8)
+    let n = pcm.len()
+    assert pcm[0].to_i64() == 0
+    assert peak(pcm.view_of()[(n - 20)..n]) < 800
+}
+
+test "the metronome tick is short and the downbeat is louder" {
+    let a = click_tick(true)
+    let b = click_tick(false)
+    assert a.len() == 1323
+    assert peak(a) > peak(b)
+}
+
+test "slap techniques" {
+    let thumb = slap_note(31, 0.3, TECH_THUMB, 0.8)
+    let pop = slap_note(43, 0.3, TECH_POP, 0.8)
+    let ghost = slap_note(31, 0.3, TECH_GHOST, 0.8)
+    assert thumb.len() == 13230
+    assert ghost.len() < 3200
+    assert peak(thumb) > 8000 && peak(thumb) <= 32000
+    assert peak(pop) > 8000 && peak(pop) <= 32000
+    let n = thumb.len()
+    assert peak(thumb.view_of()[(n - 20)..n]) < 800
+    assert lcg(lcg(1)) < 2147483648
+    for tech in 5..9u64 {
+        let pcm = slap_note(36, 0.25, tech, 0.8)
+        assert pcm.len() > 0
+        assert peak(pcm) > 1000 && peak(pcm) <= 32000
+    }
+}
+
+test "envelope shape" {
+    assert envelope(0.0, 1.0, 0) == 0.0
+    assert envelope(0.003, 1.0, 0) > 0.9
+    assert envelope(0.5, 1.0, 0) < envelope(0.05, 1.0, 0)
+    assert envelope(1.0, 1.0, 0) == 0.0
+}
