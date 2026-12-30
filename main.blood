@@ -1264,7 +1264,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 if !tuner {
                 v.row("r_root", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                     label(mut v, tx(l, "Root", "Tónica", "Tonique", "主音"), muted)
-                    segs(mut v, "roots", NOTE_NAMES, s.root, look) { i => Msg.Root(i) }
+                    // Each root spelled as its key writes it, so the selector agrees with the
+                    // summary above (Db major, C# minor).
+                    let roots: Vec<str> = []
+                    for i in 0..12u64 {
+                        roots.push(if scales || ear { spell_root(i, s.scale) } else { NOTE_NAMES[i].clone() })
+                    }
+                    segs(mut v, "roots${s.scale}", roots, s.root, look) { i => Msg.Root(i) }
                 }
                 v.row("r_family", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                     label(mut v, tx(l, "Family", "Familia", "Famille", "类别"), muted)
