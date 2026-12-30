@@ -43,6 +43,8 @@ pub struct Prefs {
     lang: u64 = 0
     artic: u64 = 0
     perm: u64 = 0
+    ear_kind: u64 = 0
+    ear_level: u64 = 0
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
@@ -88,6 +90,8 @@ pub fn sanitize(p: Prefs) -> Prefs {
         lang: if p.lang < LANG_NAMES.len() { p.lang } else { 0 }
         artic: if p.artic < ARTIC_NAMES_L[0].len() { p.artic } else { 0 }
         perm: p.perm % PERM_COUNT
+        ear_kind: if p.ear_kind < EAR_KINDS_L[0].len() { p.ear_kind } else { 0 }
+        ear_level: p.ear_level % EAR_LEVELS
     }
 }
 

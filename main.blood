@@ -107,6 +107,9 @@ pub enum Msg {
     Tuning(u64)
     Artic(u64)
     Perm(u64)
+    EarKind(u64)
+    EarLevel(u64)
+    EarPick(u64)
 }
 
 @derive(Copy)
@@ -199,6 +202,12 @@ pub struct State {
     artic: u64 = 0
     // Finger order for the permutation exercise (0..PERM_COUNT).
     perm: u64 = 0
+    // Ear training: the exercise (EAR_KINDS_L) and level, the question (an interval in
+    // semitones, a chord quality or a pitch class; NONE: none) and the note or root it is on.
+    ear_kind: u64 = 0
+    ear_level: u64 = 0
+    ear_q: u64 = 99
+    ear_base: u64 = 0
     // Ticks played since Play, after the count-in: bars and beats for the metronome.
     ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
@@ -355,7 +364,7 @@ pub fn board_h(inst: u64) -> f32 {
 
 fn note_label(s: State, string: u64, fret: u64, lo: u64) -> str {
     let pc = pitch_class(s.inst, string, fret)
-    if s.mode == MODE_EAR && s.ear_result == 0 && pc != s.root {
+    if s.mode == MODE_EAR && s.ear_kind == EAR_NECK && s.ear_result == 0 && pc != s.root {
         return "?"
     }
     if s.view == 1 {
@@ -452,6 +461,7 @@ fn ear_root_midi(s: State) -> u64 {
 fn reset_ear(mut s: State) {
     s.ear_string = NONE
     s.ear_fret = NONE
+    s.ear_q = NONE
     s.ear_result = 0
 }
 
@@ -747,6 +757,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let notes = notes_of(s)
     // A technique exercise shows only its own frets, chromatic.
     let techn = s.mode == MODE_SCALES && is_technique(s.pattern)
+    let find_game = s.mode == MODE_EAR && s.ear_kind == EAR_FIND
     let rhythm = rhythmic(s)
     let slap = s.mode == MODE_SLAP
     let ear = s.mode == MODE_EAR
@@ -840,6 +851,14 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     if tuner {
                         chip(mut v, "k0", sw_out, tx(l, "Open strings", "Cuerdas al aire", "Cordes à vide", "空弦"), small)
                         chip(mut v, "k1", sw_play, tx(l, "The note you play", "La nota que suena", "La note jouée", "正在响的音"), small)
+                    } else if find_game {
+                        chip(mut v, "k2", sw_out, tx(l, "Where to look", "Dónde buscar", "Où chercher", "查找范围"), small)
+                        chip(mut v, "k3", sw_play, tx(l, "Answer", "Respuesta", "Réponse", "答案"), small)
+                    } else if ear && s.ear_kind != EAR_NECK {
+                        chip(mut v, "k0", sw_root, tx(l, "Root", "Tónica", "Fondamentale", "根音"), small)
+                        chip(mut v, "k1", sw_in, tx(l, "In the position", "En la posición", "Dans la position", "把位内"), small)
+                        chip(mut v, "k2", sw_out, tx(l, "Outside the position", "Fuera de la posición", "Hors position", "把位外"), small)
+                        chip(mut v, "k3", sw_play, tx(l, "Tap to hear it", "Tocá para escuchar", "Touchez pour écouter", "点击试听"), small)
                     } else if ear {
                         chip(mut v, "k0", sw_root, tx(l, "Root", "Tónica", "Fondamentale", "根音"), small)
                         chip(mut v, "k1", sw_in, tx(l, "To guess", "Por adivinar", "À deviner", "待猜"), small)
@@ -886,6 +905,12 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                                             let here = s.tuner_hz > 0 && open_midi(s.inst, string) + f == heard.midi
                                             if here || f == 0 {
                                                 v.button_styled("n", NOTE_NAMES[pc].clone(), if here { pill_play } else { pill_out }, Msg.Pick(string, f))
+                                            }
+                                        } else if find_game {
+                                            // A blank neck: tap where the note is; after the answer, every one is lit.
+                                            if find_in_range(s.ear_level, string, f) {
+                                                let lit = s.ear_q != NONE && s.ear_result != 0 && pc == s.ear_q
+                                                v.button_styled("n", if lit { NOTE_NAMES[pc].clone() } else { "·" }, if lit { pill_play } else { pill_out }, Msg.Pick(string, f))
                                             }
                                         } else if s.midi_on && s.midi_last > 0 && open_midi(s.inst, string) + f == s.midi_last && !(has_current && current.string == string && current.fret == f) {
                                             v.button_styled("n", NOTE_NAMES[pc].clone(), pill_play, Msg.Pick(string, f))
@@ -1198,7 +1223,42 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 let interval_name = degree_name(s.scale, interval(s.root, target_pc))
                 let tn = NOTE_NAMES[target_pc]
                 let gn = NOTE_NAMES[s.ear_guess % 12]
-                let ear_msg = if s.ear_string == NONE {
+                let qn = if s.ear_q != NONE && s.ear_kind == EAR_INTERVAL { INTERVAL_NAMES_L[l][(s.ear_q + 11) % 12].clone() } else if s.ear_q != NONE && s.ear_kind == EAR_CHORD { "${NOTE_NAMES[s.ear_base]} ${CHORD_QUALITY_NAMES_L[l][s.ear_q % 9]}" } else if s.ear_q != NONE { NOTE_NAMES[s.ear_q % 12].clone() } else { "" }
+                let gq = if s.ear_kind == EAR_INTERVAL { INTERVAL_NAMES_L[l][(s.ear_guess + 11) % 12].clone() } else if s.ear_kind == EAR_CHORD { CHORD_QUALITY_NAMES_L[l][s.ear_guess % 9].clone() } else { NOTE_NAMES[s.ear_guess % 12].clone() }
+                let s0 = string_name(s.inst, 0)
+                let s1 = string_name(s.inst, 1)
+                let where_find = if s.ear_level == 0 { tx(l, "on the ${s0} and ${s1} strings, frets 0 to 5", "en las cuerdas ${s0} y ${s1}, trastes 0 a 5", "sur les cordes ${s0} et ${s1}, cases 0 à 5", "在 ${s0} 弦和 ${s1} 弦的 0 到 5 品") } else if s.ear_level < 3 { tx(l, "on any string, up to fret 12", "en cualquier cuerda, hasta el traste 12", "sur n'importe quelle corde, jusqu'à la case 12", "在任意弦的 12 品以内") } else { tx(l, "anywhere on the neck", "en cualquier lugar del mástil", "n'importe où sur le manche", "指板上任意位置") }
+                let ear_msg = if s.ear_kind == EAR_INTERVAL {
+                    if s.ear_q == NONE {
+                        if s.ear_level == 3 { tx(l, "Press «New question»: two notes sound, the second lower. Which interval is it?", "Tocá «Nueva pregunta»: suenan dos notas, la segunda más grave. ¿Qué intervalo es?", "Appuyez sur « Nouvelle question » : deux notes sonnent, la seconde plus grave. Quel intervalle est-ce ?", "按「新题目」：响两个音，第二个更低。是什么音程？") } else { tx(l, "Press «New question»: two notes sound, the second higher. Which interval is it?", "Tocá «Nueva pregunta»: suenan dos notas, la segunda más aguda. ¿Qué intervalo es?", "Appuyez sur « Nouvelle question » : deux notes sonnent, la seconde plus aiguë. Quel intervalle est-ce ?", "按「新题目」：响两个音，第二个更高。是什么音程？") }
+                    } else if s.ear_result == 0 {
+                        tx(l, "Which interval? Pick it below; you can also look for it on the neck.", "¿Qué intervalo es? Elegilo abajo; también podés buscarlo en el mástil.", "Quel intervalle ? Choisissez-le ci-dessous ; vous pouvez aussi le chercher sur le manche.", "是什么音程？在下面选择；也可以在指板上找。")
+                    } else if s.ear_result == 1 {
+                        tx(l, "Right! It was a ${qn}.", "¡Bien! Era una ${qn}.", "Bravo ! C'était une ${qn}.", "对了！是${qn}。")
+                    } else {
+                        tx(l, "No: you chose ${gq}. It was a ${qn}.", "No: elegiste ${gq}. Era una ${qn}.", "Non : vous avez choisi ${gq}. C'était une ${qn}.", "不对：你选了${gq}。答案是${qn}。")
+                    }
+                } else if s.ear_kind == EAR_CHORD {
+                    if s.ear_q == NONE {
+                        tx(l, "Press «New question»: a chord sounds over its root. Is it major, minor...?", "Tocá «Nueva pregunta»: suena un acorde sobre su tónica. ¿Es mayor, menor...?", "Appuyez sur « Nouvelle question » : un accord sonne sur sa fondamentale. Majeur, mineur... ?", "按「新题目」：在根音上响一个和弦。是大三、小三……？")
+                    } else if s.ear_result == 0 {
+                        tx(l, "What kind of chord is it? Pick it below.", "¿Qué tipo de acorde es? Elegilo abajo.", "Quel type d'accord est-ce ? Choisissez-le ci-dessous.", "是哪种和弦？在下面选择。")
+                    } else if s.ear_result == 1 {
+                        tx(l, "Right! It was ${qn}.", "¡Bien! Era ${qn}.", "Bravo ! C'était ${qn}.", "对了！是 ${qn}。")
+                    } else {
+                        tx(l, "No: you chose ${gq}. It was ${qn}.", "No: elegiste ${gq}. Era ${qn}.", "Non : vous avez choisi ${gq}. C'était ${qn}.", "不对：你选了 ${gq}。答案是 ${qn}。")
+                    }
+                } else if s.ear_kind == EAR_FIND {
+                    if s.ear_q == NONE {
+                        tx(l, "Press «New question» and find the note it names, ${where_find}.", "Tocá «Nueva pregunta» y encontrá la nota que te pide, ${where_find}.", "Appuyez sur « Nouvelle question » et trouvez la note demandée, ${where_find}.", "按「新题目」，然后${where_find}找到它说的音。")
+                    } else if s.ear_result == 0 {
+                        tx(l, "Find ${qn} ${where_find}.", "Encontrá ${qn} ${where_find}.", "Trouvez ${qn} ${where_find}.", "${where_find}找到 ${qn}。")
+                    } else if s.ear_result == 1 {
+                        tx(l, "Right! Every ${qn} in the range is lit: learn the shapes they make.", "¡Bien! Están marcados todos los ${qn} del rango: aprendé la forma que dibujan.", "Bravo ! Tous les ${qn} de la zone sont allumés : retenez la forme qu'ils dessinent.", "对了！范围内所有的 ${qn} 都亮了：记住它们的形状。")
+                    } else {
+                        tx(l, "No: that was ${gq}. Every ${qn} in the range is lit.", "No: era ${gq}. Están marcados todos los ${qn} del rango.", "Non : c'était ${gq}. Tous les ${qn} de la zone sont allumés.", "不对：那是 ${gq}。范围内所有的 ${qn} 都亮了。")
+                    }
+                } else if s.ear_string == NONE {
                     tx(l, "Press «New note»: the root sounds, then a scale note inside the position. Find it on the neck.", "Tocá «Nueva nota»: suena la tónica y después una nota de la escala dentro de la posición. Buscala en el mástil.", "Appuyez sur « Nouvelle note » : la fondamentale sonne, puis une note de la gamme dans la position. Trouvez-la sur le manche.", "按「新音」：先响根音，再响把位内的一个音阶音。在指板上找到它。")
                 } else if s.ear_result == 0 {
                     tx(l, "Which note is it? Play it on the neck.", "¿Qué nota es? Tocala en el mástil.", "Quelle note est-ce ? Jouez-la sur le manche.", "是哪个音？在指板上弹出来。")
@@ -1211,7 +1271,34 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 v.col("c_mode3", ui.Box { gap: 10.0, style: card }) { mut v =>
                     card_head(mut v, 4, tx(l, "EAR TRAINING", "ENTRENAMIENTO DE OÍDO", "ENTRAÎNEMENT DE L'OREILLE", "练耳"), s.folded, head)
                     if !card_folded(s.folded, 4) {
+                    v.row("r_ear_kind", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                        label(mut v, tx(l, "Exercise", "Ejercicio", "Exercice", "练习"), muted)
+                        segs(mut v, "ear_kind", EAR_KINDS_L[l], s.ear_kind, look) { i => Msg.EarKind(i) }
+                    }
+                    if s.ear_kind != EAR_NECK {
+                        v.row("r_ear_level", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                            label(mut v, tx(l, "Level", "Nivel", "Niveau", "级别"), muted)
+                            segs(mut v, "ear_level", ["1", "2", "3", "4"], s.ear_level, look) { i => Msg.EarLevel(i) }
+                            v.text("lvl_tip", if s.ear_kind == EAR_INTERVAL { if s.ear_level == 0 { tx(l, "Thirds, fifth and octave.", "Terceras, quinta y octava.", "Tierces, quinte et octave.", "三度、五度和八度。") } else if s.ear_level == 1 { tx(l, "Adds seconds, fourth, sixth and b7.", "Suma segundas, cuarta, sexta y 7m.", "Ajoute secondes, quarte, sixte et 7m.", "加入二度、四度、六度和小七度。") } else if s.ear_level == 2 { tx(l, "All twelve, going up.", "Los doce, hacia arriba.", "Les douze, en montant.", "全部十二个，上行。") } else { tx(l, "All twelve, going down.", "Los doce, hacia abajo.", "Les douze, en descendant.", "全部十二个，下行。") } } else if s.ear_kind == EAR_CHORD { if s.ear_level == 0 { tx(l, "Major or minor.", "Mayor o menor.", "Majeur ou mineur.", "大三或小三。") } else if s.ear_level == 1 { tx(l, "Adds diminished and augmented.", "Suma disminuido y aumentado.", "Ajoute diminué et augmenté.", "加入减三和增三。") } else if s.ear_level == 2 { tx(l, "Adds maj7, m7 and 7.", "Suma maj7, m7 y 7.", "Ajoute maj7, m7 et 7.", "加入大七、小七和属七。") } else { tx(l, "Adds m7b5 and sus4.", "Suma m7b5 y sus4.", "Ajoute m7b5 et sus4.", "加入半减七和挂四。") } } else if s.ear_level == 0 { tx(l, "Natural notes, two strings, frets 0 to 5.", "Notas naturales, dos cuerdas, trastes 0 a 5.", "Notes naturelles, deux cordes, cases 0 à 5.", "自然音，两根弦，0 到 5 品。") } else if s.ear_level == 1 { tx(l, "Natural notes up to fret 12.", "Notas naturales hasta el traste 12.", "Notes naturelles jusqu'à la case 12.", "12 品以内的自然音。") } else if s.ear_level == 2 { tx(l, "Sharps and flats too, up to fret 12.", "También sostenidos y bemoles, hasta el traste 12.", "Dièses et bémols aussi, jusqu'à la case 12.", "加入升降音，12 品以内。") } else { tx(l, "Every note, the whole neck.", "Todas las notas, todo el mástil.", "Toutes les notes, tout le manche.", "所有音，整个指板。") }, small)
+                        }
+                    }
                     v.text("ear_msg", ear_msg, body)
+                    if s.ear_kind == EAR_INTERVAL || s.ear_kind == EAR_CHORD {
+                        v.row("r_answers", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                            label(mut v, tx(l, "Answer", "Respuesta", "Réponse", "答案"), muted)
+                            let opts: Vec<u64> = if s.ear_kind == EAR_INTERVAL { interval_pool(s.ear_level) } else { [] }
+                            if s.ear_kind == EAR_CHORD {
+                                for q in 0..quality_count(s.ear_level) {
+                                    opts.push(q)
+                                }
+                            }
+                            for o in opts {
+                                let name = if s.ear_kind == EAR_INTERVAL { INTERVAL_NAMES_L[l][(o + 11) % 12].clone() } else { CHORD_QUALITY_NAMES_L[l][o].clone() }
+                                let shown_right = s.ear_result != 0 && o == s.ear_q
+                                v.button_styled("a${o}", name, if shown_right { btn_on } else { btn_quiet }, Msg.EarPick(o))
+                            }
+                        }
+                    }
                     v.row("hist", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                         label(mut v, tx(l, "Latest", "Últimas", "Dernières", "最近"), muted)
                         if shown == 0 {
@@ -1571,8 +1658,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 v.space()
                 v.text("tip", tx(l, "Click a string in the list to hear its note.", "Tocá una cuerda en la lista para escuchar su nota.", "Cliquez sur une corde de la liste pour entendre sa note.", "点击列表中的弦来听它的音。"), small)
             } else if ear {
-                v.button_styled("ear_new", tx(l, "New note", "Nueva nota", "Nouvelle note", "新音"), btn_primary, Msg.EarNew)
-                v.button_styled("ear_again", tx(l, "Repeat", "Repetir", "Répéter", "重听"), btn_quiet, Msg.EarRepeat)
+                v.button_styled("ear_new", if s.ear_kind == EAR_NECK { tx(l, "New note", "Nueva nota", "Nouvelle note", "新音") } else { tx(l, "New question", "Nueva pregunta", "Nouvelle question", "新题目") }, btn_primary, Msg.EarNew)
+                if s.ear_kind != EAR_FIND {
+                    v.button_styled("ear_again", tx(l, "Repeat", "Repetir", "Répéter", "重听"), btn_quiet, Msg.EarRepeat)
+                }
                 v.col("progress", ui.Box { w: .Fixed { pt: 220.0 } }) { mut v =>
                     v.text("t", tx(l, "Right: ${s.ear_ok} of ${s.ear_tries}", "Aciertos: ${s.ear_ok} de ${s.ear_tries}", "Réussites : ${s.ear_ok} sur ${s.ear_tries}", "答对：${s.ear_ok} / ${s.ear_tries}"), strong)
                 }
@@ -1873,19 +1962,57 @@ fn mark_beat(mut s: State) needs { BassAudio } {
     }
 }
 /// Scores an ear-training answer: the pitch class tapped on the neck or played on MIDI.
+/// Intervals and chords are answered with their buttons (EarPick), not on the neck.
 fn ear_answer(mut s: State, pc: u64) {
-    if s.ear_string == NONE || s.ear_result != 0 {
+    if s.ear_kind == EAR_FIND {
+        if s.ear_q != NONE && s.ear_result == 0 {
+            ear_score(mut s, pc == s.ear_q, pc)
+        }
         return
     }
+    if s.ear_kind != EAR_NECK || s.ear_string == NONE || s.ear_result != 0 {
+        return
+    }
+    ear_score(mut s, pc == pitch_class(s.inst, s.ear_string, s.ear_fret), pc)
+}
+
+/// Counts an answer in the score and the last ten.
+fn ear_score(mut s: State, ok: bool, guess: u64) {
     s.ear_tries += 1
     s.ear_hist = (s.ear_hist * 2) % 1024
-    s.ear_guess = pc
-    if pc == pitch_class(s.inst, s.ear_string, s.ear_fret) {
+    s.ear_guess = guess
+    if ok {
         s.ear_ok += 1
         s.ear_hist += 1
         s.ear_result = 1
     } else {
         s.ear_result = 2
+    }
+}
+
+/// A new exercise or level starts a new score.
+fn reset_score(mut s: State) {
+    reset_ear(mut s)
+    s.ear_ok = 0
+    s.ear_tries = 0
+    s.ear_hist = 0
+}
+
+/// The interval's two notes: the first now, the second after EarTarget. Level 4 goes down.
+fn interval_notes(s: State) -> Vec<u64> {
+    let second = if s.ear_level == 3 { s.ear_base - s.ear_q } else { s.ear_base + s.ear_q }
+    [s.ear_base, second]
+}
+
+/// Plays the question again: the interval's first note (the second follows) or the chord.
+fn ask_other(mut s: State, mut cmds: ui.Cmds<Msg>) needs { BassAudio } {
+    if s.ear_kind == EAR_INTERVAL {
+        s.beat_gen += 1
+        pluck(s, s.ear_base, 0.7)
+        cmds.after(std.time.Duration { ns: 750000000 }, Msg.EarTarget(s.beat_gen))
+    } else if s.ear_kind == EAR_CHORD {
+        play_chord(s, s.ear_base, quality_tones(s.ear_q), 1.8)
+        pluck(s, 36 + s.ear_base, 1.2)
     }
 }
 
@@ -2025,6 +2152,8 @@ fn prefs_of(s: State) -> Prefs {
         lang: s.lang
         artic: s.artic
         perm: s.perm
+        ear_kind: s.ear_kind
+        ear_level: s.ear_level
     }
 }
 
@@ -2070,6 +2199,8 @@ fn state_from(p: Prefs, seed: u64) -> State {
         lang: p.lang
         artic: p.artic
         perm: p.perm
+        ear_kind: p.ear_kind
+        ear_level: p.ear_level
         seed: seed
     }
 }
@@ -2442,7 +2573,42 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 cmds.after(tick_len(s), Msg.Tick(g))
             }
         }
+        .EarKind(i) => {
+            s.ear_kind = i % EAR_KINDS_L[0].len()
+            reset_score(mut s)
+        }
+        .EarLevel(i) => {
+            s.ear_level = i % EAR_LEVELS
+            reset_score(mut s)
+        }
+        .EarPick(i) => {
+            if (s.ear_kind == EAR_INTERVAL || s.ear_kind == EAR_CHORD) && s.ear_q != NONE && s.ear_result == 0 {
+                ear_score(mut s, i == s.ear_q, i)
+            }
+        }
         .EarNew => {
+            if s.ear_kind != EAR_NECK {
+                s.seed = lcg(s.seed)
+                let r = s.seed >> 8
+                let before_q = s.ear_q
+                s.ear_result = 0
+                if s.ear_kind == EAR_INTERVAL {
+                    let pool = interval_pool(s.ear_level)
+                    s.ear_q = pool[r % pool.len()]
+                    s.ear_base = 40 + (r >> 5) % 12
+                } else if s.ear_kind == EAR_CHORD {
+                    s.ear_q = r % quality_count(s.ear_level)
+                    s.ear_base = (r >> 5) % 12
+                } else {
+                    let pool = find_pool(s.ear_level)
+                    s.ear_q = pool[r % pool.len()]
+                    if s.ear_q == before_q {
+                        s.ear_q = pool[(r + 1) % pool.len()]
+                    }
+                }
+                ask_other(mut s, mut cmds)
+                return move cmds
+            }
             let choices = ear_choices(s)
             if choices.len() > 0 {
                 s.seed = lcg(s.seed)
@@ -2458,12 +2624,18 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
         }
         .EarRepeat => {
-            if s.ear_string != NONE {
+            if s.ear_kind != EAR_NECK {
+                if s.ear_q != NONE {
+                    ask_other(mut s, mut cmds)
+                }
+            } else if s.ear_string != NONE {
                 ask(mut s, mut cmds)
             }
         }
         .EarTarget(g) => {
-            if g == s.beat_gen && s.ear_string != NONE {
+            if g == s.beat_gen && s.ear_kind == EAR_INTERVAL && s.ear_q != NONE {
+                pluck(s, interval_notes(s)[1], 0.9)
+            } else if g == s.beat_gen && s.ear_kind == EAR_NECK && s.ear_string != NONE {
                 pluck(s, open_midi(s.inst, s.ear_string) + s.ear_fret, 0.9)
             }
         }

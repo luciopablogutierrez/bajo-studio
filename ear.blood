@@ -1,0 +1,60 @@
+namespace studio
+
+/// Ear-training exercises (EAR_KINDS_L): a hidden note on the neck, an interval, a chord's
+/// quality, and finding a named note on the neck. The last three have four levels.
+pub const EAR_NECK: u64 = 0
+pub const EAR_INTERVAL: u64 = 1
+pub const EAR_CHORD: u64 = 2
+pub const EAR_FIND: u64 = 3
+pub const EAR_LEVELS: u64 = 4
+
+/// Intervals asked at each level, in semitones: the clearest first (thirds, fifth, octave),
+/// then seconds, fourth, sixth and seventh, then all twelve; level 4 plays them downwards.
+pub fn interval_pool(level: u64) -> Vec<u64> {
+    if level == 0 { [3, 4, 7, 12] } else if level == 1 { [2, 3, 4, 5, 7, 9, 10, 12] } else { [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }
+}
+
+/// The chord qualities (CHORD_QUALITY_NAMES_L) and their intervals above the root.
+pub fn quality_tones(q: u64) -> Vec<u64> {
+    match q {
+        1 => [0, 3, 7]
+        2 => [0, 3, 6]
+        3 => [0, 4, 8]
+        4 => [0, 4, 7, 11]
+        5 => [0, 3, 7, 10]
+        6 => [0, 4, 7, 10]
+        7 => [0, 3, 6, 10]
+        8 => [0, 5, 7]
+        _ => [0, 4, 7]
+    }
+}
+
+/// Qualities asked at each level: major and minor; then diminished and augmented; then the
+/// three common sevenths; then half-diminished and sus4.
+pub fn quality_count(level: u64) -> u64 {
+    if level == 0 { 2 } else if level == 1 { 4 } else if level == 2 { 7 } else { 9 }
+}
+
+/// Notes asked in the finding game: the natural notes on levels 1 and 2, all twelve after.
+pub fn find_pool(level: u64) -> Vec<u64> {
+    if level < 2 { [0, 2, 4, 5, 7, 9, 11] } else { [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }
+}
+
+/// Where the finding game asks to look: level 1, the two lowest strings up to fret 5;
+/// levels 2 and 3, every string up to fret 12; level 4, the whole neck.
+pub fn find_in_range(level: u64, string: u64, fret: u64) -> bool {
+    if level == 0 { string < 2 && fret <= 5 } else if level < 3 { fret <= 12 } else { true }
+}
+
+test "ear-training pools" {
+    assert interval_pool(0).len() == 4
+    assert interval_pool(2).len() == 12
+    assert quality_tones(6)[3] == 10
+    assert quality_count(3) == 9
+    for q in 0..quality_count(3) {
+        assert quality_tones(q)[0] == 0
+    }
+    assert find_pool(0).len() == 7
+    assert find_in_range(0, 1, 5) && !find_in_range(0, 2, 3) && !find_in_range(0, 0, 7)
+    assert find_in_range(1, 3, 12) && !find_in_range(2, 0, 13) && find_in_range(3, 0, 24)
+}

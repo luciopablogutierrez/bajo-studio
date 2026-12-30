@@ -405,6 +405,30 @@ pub const INSTRUMENT_NAMES_L: [[str; 3]; 4] = [
     ["4 弦", "5 弦", "6 弦"]
 ]
 
+/// Ear-training exercises (see ear.blood).
+pub const EAR_KINDS_L: [[str; 4]; 4] = [
+    ["Hidden note", "Intervals", "Chords", "Find the note"],
+    ["Nota oculta", "Intervalos", "Acordes", "Encontrá la nota"],
+    ["Note cachée", "Intervalles", "Accords", "Trouvez la note"],
+    ["隐藏音", "音程", "和弦", "找音"]
+]
+
+/// Intervals by semitones, 1 to 12.
+pub const INTERVAL_NAMES_L: [[str; 12]; 4] = [
+    ["m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8"],
+    ["2m", "2M", "3m", "3M", "4J", "TT", "5J", "6m", "6M", "7m", "7M", "8va"],
+    ["2m", "2M", "3m", "3M", "4J", "Tr", "5J", "6m", "6M", "7m", "7M", "8ve"],
+    ["小二度", "大二度", "小三度", "大三度", "纯四度", "三全音", "纯五度", "小六度", "大六度", "小七度", "大七度", "纯八度"]
+]
+
+/// Chord qualities, as quality_tones builds them.
+pub const CHORD_QUALITY_NAMES_L: [[str; 9]; 4] = [
+    ["Major", "Minor", "Diminished", "Augmented", "maj7", "m7", "7", "m7b5", "sus4"],
+    ["Mayor", "Menor", "Disminuido", "Aumentado", "maj7", "m7", "7", "m7b5", "sus4"],
+    ["Majeur", "Mineur", "Diminué", "Augmenté", "maj7", "m7", "7", "m7b5", "sus4"],
+    ["大三和弦", "小三和弦", "减三和弦", "增三和弦", "大七", "小七", "属七", "半减七", "挂四"]
+]
+
 /// How long each note rings (see artic_len): as written, short, tied, or muted with the palm.
 pub const ARTIC_NAMES_L: [[str; 4]; 4] = [
     ["Normal", "Short", "Legato", "Palm mute"],
