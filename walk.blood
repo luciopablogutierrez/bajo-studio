@@ -1,6 +1,21 @@
 namespace studio
 
 pub const WALK_CUSTOM: u64 = 6
+pub const WALK_MINOR_BLUES: u64 = 7
+
+/// The forms as the selector shows them: the minor blues came later and gets a new index, so
+/// saved preferences keep their meaning, but it sits next to the jazz blues, with Custom last.
+pub const WALK_ORDER: [u64; 8] = [0, 1, 2, 7, 3, 4, 5, 6]
+
+/// Where form `p` sits in WALK_ORDER.
+pub fn walk_order_index(p: u64) -> u64 {
+    for i in 0..WALK_ORDER.len() {
+        if WALK_ORDER[i] == p {
+            return i
+        }
+    }
+    0
+}
 
 pub const WALK_TWO: u64 = 0
 pub const WALK_ARP: u64 = 1
@@ -78,6 +93,8 @@ pub fn walk_spans(prog: u64, custom: u64) -> Vec<Span> {
         // Autumn Leaves in the minor key: iv7 VII7 IIImaj7 VImaj7 ii7b5 V7 i i.
         4 => [sp(5, 5, 4), sp(10, 6, 4), sp(3, 0, 4), sp(8, 0, 4), sp(2, 12, 4), sp(7, 24, 4), sp(0, 1, 4), sp(0, 1, 4)]
         5 => [sp(0, 0, 4), sp(9, 5, 4), sp(2, 5, 4), sp(7, 6, 4)]
+        // Minor blues: i7 iv7 i7 i7 | iv7 iv7 i7 i7 | bVI7 V7(b9) i7 ii7b5-V7(b9).
+        7 => [sp(0, 5, 4), sp(5, 5, 4), sp(0, 5, 4), sp(0, 5, 4), sp(5, 5, 4), sp(5, 5, 4), sp(0, 5, 4), sp(0, 5, 4), sp(8, 6, 4), sp(7, 24, 4), sp(0, 5, 4), sp(2, 12, 2), sp(7, 24, 2)]
         _ => {
             let out: Vec<Span> = []
             for b in 0..CUSTOM_BARS {
@@ -514,6 +531,10 @@ test "the custom progression" {
     assert custom_degree(p, 1) == 5
     assert bar_chord_name(0, walk_chord_at(WALK_CUSTOM, p, 8)) == "Fmaj7"
     assert bar_chord_name(0, walk_chord_at(WALK_CUSTOM, CUSTOM_DEFAULT, 12)) == "G7"
+    // The minor blues: 12 bars, bVI7 in bar 9.
+    assert walk_bars(WALK_MINOR_BLUES, 0) == 12
+    assert bar_chord_name(0, walk_chord_at(WALK_MINOR_BLUES, 0, 32)) == "Ab7"
+    assert walk_order_index(WALK_CUSTOM) == 7
 }
 
 test "a chromatic walking line resolves into each chord" {

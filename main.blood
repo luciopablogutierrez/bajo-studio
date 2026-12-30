@@ -227,7 +227,35 @@ fn rhythmic(s: State) -> bool {
 
 /// Bars in the running form.
 fn bars_of(s: State) -> u64 {
-    if s.mode == MODE_WALK { walk_bars(s.walk_prog, s.custom) } else { prog_chords(s.prog, s.scale).len() }
+    if s.mode == MODE_WALK { walk_bars(s.walk_prog, s.custom) } else { chords_of(s).len() }
+}
+
+/// The chords of the groove or slap progression; Custom is the one edited under Walking too.
+fn chords_of(s: State) -> Vec<Chord> {
+    if s.prog == PROG_CUSTOM {
+        let out: Vec<Chord> = []
+        for sp in walk_spans(WALK_CUSTOM, s.custom) {
+            out.push(sp.chord)
+        }
+        return out
+    }
+    prog_chords(s.prog, s.scale)
+}
+
+const PROG_CUSTOM: u64 = 6
+
+/// The four bars of the custom progression, each a degree and a quality.
+fn custom_editor(mut v: ui.View<Msg>, s: State, look: SegLook, muted: ui.StyleId, strong: ui.StyleId) {
+    let l = s.lang
+    for b in 0..CUSTOM_BARS {
+        let c = walk_chord_at(WALK_CUSTOM, s.custom, b * 4)
+        v.row("r_bar${b}", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            label(mut v, tx(l, "Bar ${b + 1}", "Compás ${b + 1}", "Mesure ${b + 1}", "第 ${b + 1} 小节"), muted)
+            segs(mut v, "deg${b}", CUSTOM_DEGREES, custom_degree(s.custom, b), look) { i => Msg.CustomDeg(b, i) }
+            segs(mut v, "qual${b}", CUSTOM_QUALITIES, custom_quality(s.custom, b), look) { i => Msg.CustomQual(b, i) }
+            v.text("name", bar_chord_name(s.root, c), strong)
+        }
+    }
 }
 
 /// The chord under sixteenth `step` of the form, and the one after it.
@@ -235,7 +263,7 @@ fn chord_at(s: State, step: u64) -> Chord {
     if s.mode == MODE_WALK {
         return walk_chord_at(s.walk_prog, s.custom, step / 4)
     }
-    let chords = prog_chords(s.prog, s.scale)
+    let chords = chords_of(s)
     chords[(step / STEPS) % chords.len()]
 }
 
@@ -243,7 +271,7 @@ fn chord_after(s: State, step: u64) -> Chord {
     if s.mode == MODE_WALK {
         return walk_next_chord(s.walk_prog, s.custom, step / 4)
     }
-    let chords = prog_chords(s.prog, s.scale)
+    let chords = chords_of(s)
     chords[(step / STEPS + 1) % chords.len()]
 }
 
@@ -278,7 +306,7 @@ fn hit_pos(s: State, line: [WalkNote], hits: [Hit], bar: u64, i: u64) -> NotePos
     if s.mode == MODE_WALK {
         return line[(bar * hits.len() + i) % line.len()].pos
     }
-    let chords = prog_chords(s.prog, s.scale)
+    let chords = chords_of(s)
     chord_note(s.root, chords[bar % chords.len()], s.inst, s.start, hits[i].deg)
 }
 
@@ -982,6 +1010,9 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         label(mut v, tx(l, "Progression", "Progresión", "Progression", "和弦进行"), muted)
                         segs(mut v, "prog", PROGRESSION_NAMES_L[l], s.prog, look) { i => Msg.Prog(i) }
                     }
+                    if s.prog == PROG_CUSTOM {
+                        custom_editor(mut v, s, look, muted, strong)
+                    }
                     v.row("r_drums", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                         label(mut v, tx(l, "Drums", "Batería", "Batterie", "鼓"), muted)
                         segs(mut v, "drums", DRUM_CHOICES_L[l], s.drums, look) { i => Msg.Drums(i) }
@@ -1088,6 +1119,9 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         label(mut v, tx(l, "Progression", "Progresión", "Progression", "和弦进行"), muted)
                         segs(mut v, "prog", PROGRESSION_NAMES_L[l], s.prog, look) { i => Msg.Prog(i) }
                     }
+                    if s.prog == PROG_CUSTOM {
+                        custom_editor(mut v, s, look, muted, strong)
+                    }
                     v.row("r_drums", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                         label(mut v, tx(l, "Drums", "Batería", "Batterie", "鼓"), muted)
                         segs(mut v, "drums", DRUM_CHOICES_L[l], s.drums, look) { i => Msg.Drums(i) }
@@ -1101,18 +1135,14 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     if !card_folded(s.folded, 3) {
                     v.row("r_form", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                         label(mut v, tx(l, "Form", "Forma", "Forme", "曲式"), muted)
-                        segs(mut v, "form", WALK_PROGS_L[l], s.walk_prog, look) { i => Msg.WalkProg(i) }
+                        let forms: Vec<str> = []
+                        for p in WALK_ORDER {
+                            forms.push(WALK_PROGS_L[l][p].clone())
+                        }
+                        segs(mut v, "form", forms, walk_order_index(s.walk_prog), look) { i => Msg.WalkProg(WALK_ORDER[i]) }
                     }
                     if s.walk_prog == WALK_CUSTOM {
-                        for b in 0..CUSTOM_BARS {
-                            let c = walk_chord_at(WALK_CUSTOM, s.custom, b * 4)
-                            v.row("r_bar${b}", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-                                label(mut v, tx(l, "Bar ${b + 1}", "Compás ${b + 1}", "Mesure ${b + 1}", "第 ${b + 1} 小节"), muted)
-                                segs(mut v, "deg${b}", CUSTOM_DEGREES, custom_degree(s.custom, b), look) { i => Msg.CustomDeg(b, i) }
-                                segs(mut v, "qual${b}", CUSTOM_QUALITIES, custom_quality(s.custom, b), look) { i => Msg.CustomQual(b, i) }
-                                v.text("name", bar_chord_name(s.root, c), strong)
-                            }
-                        }
+                        custom_editor(mut v, s, look, muted, strong)
                     }
                     v.row("r_line", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                         label(mut v, tx(l, "Line", "Línea", "Ligne", "线条"), muted)

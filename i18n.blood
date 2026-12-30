@@ -470,11 +470,12 @@ pub const KEY_CYCLES_L: [[str; 3]; 4] = [
     ["固定", "按五度", "按四度"]
 ]
 
-pub const PROGRESSION_NAMES_L: [[str; 6]; 4] = [
-    ["One chord", "12-bar blues", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V"],
-    ["Un acorde", "Blues 12", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V"],
-    ["Un accord", "Blues 12", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V"],
-    ["单和弦", "12 小节布鲁斯", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V"]
+/// The last one is the custom progression, the same one the walking bass uses.
+pub const PROGRESSION_NAMES_L: [[str; 7]; 4] = [
+    ["One chord", "12-bar blues", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V", "Custom"],
+    ["Un acorde", "Blues 12", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V", "Propia"],
+    ["Un accord", "Blues 12", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V", "Perso"],
+    ["单和弦", "12 小节布鲁斯", "I–IV–V", "I–V–vi–IV", "ii–V–I", "i–bIII–iv–V", "自定义"]
 ]
 
 pub const SLAP_CATEGORIES_L: [[str; 10]; 4] = [
@@ -498,11 +499,11 @@ pub const TONE_NAMES_L: [[str; 3]; 4] = [
     ["温暖", "明亮", "拨片"]
 ]
 
-pub const WALK_PROGS_L: [[str; 7]; 4] = [
-    ["ii–V–I", "Minor ii–V–i", "Jazz blues", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "Custom"],
-    ["ii–V–I", "ii–V–i menor", "Blues de jazz", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "Propia"],
-    ["ii–V–I", "ii–V–i mineur", "Blues jazz", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "Perso"],
-    ["ii–V–I", "小调 ii–V–i", "爵士布鲁斯", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "自定义"]
+pub const WALK_PROGS_L: [[str; 8]; 4] = [
+    ["ii–V–I", "Minor ii–V–i", "Jazz blues", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "Custom", "Minor blues"],
+    ["ii–V–I", "ii–V–i menor", "Blues de jazz", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "Propia", "Blues menor"],
+    ["ii–V–I", "ii–V–i mineur", "Blues jazz", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "Perso", "Blues mineur"],
+    ["ii–V–I", "小调 ii–V–i", "爵士布鲁斯", "Rhythm changes", "Autumn Leaves", "I–vi–ii–V", "自定义", "小调布鲁斯"]
 ]
 
 pub const WALK_STYLES_L: [[str; 6]; 4] = [
