@@ -23,6 +23,9 @@ pub struct Prefs {
     count_in: bool = true
     slap_cat: u64 = 0
     slap_ex: u64 = 0
+    drums: u64 = 1
+    click_mode: u64 = 0
+    meter: u64 = 0
 }
 
 /// Keeps every choice inside its list, so a hand-edited or old file can never index past one.
@@ -48,6 +51,9 @@ pub fn sanitize(p: Prefs) -> Prefs {
         count_in: p.count_in
         slap_cat: if p.slap_cat < SLAP_CATEGORIES.len() { p.slap_cat } else { 0 }
         slap_ex: if p.slap_ex < SLAP_PER_CATEGORY { p.slap_ex } else { 0 }
+        drums: if p.drums < DRUM_CHOICES.len() { p.drums } else { 0 }
+        click_mode: if p.click_mode < CLICK_MODES.len() { p.click_mode } else { 0 }
+        meter: if p.meter < METER_NAMES.len() { p.meter } else { 0 }
     }
 }
 

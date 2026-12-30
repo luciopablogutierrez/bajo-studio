@@ -15,6 +15,9 @@ extern service BassAudio {
     fn play(samples: [i16]) -> i32 = "bass_audio_play"
     fn click(samples: [i16]) -> i32 = "bass_audio_click"
     fn stop() -> i32 = "bass_audio_stop"
+    fn drum_load(kind: i32, samples: [i16]) -> i32 = "bass_audio_drum_load"
+    fn drum_ready() -> i32 = "bass_audio_drum_ready"
+    fn drum(kind: i32, gain: i32) -> i32 = "bass_audio_drum"
 }
 
 @derive(Copy, Eq)
@@ -51,6 +54,9 @@ pub enum Msg {
     EarNew
     EarRepeat
     EarTarget(u64)
+    Drums(u64)
+    ClickMode(u64)
+    Meter(u64)
 }
 
 @derive(Copy)
@@ -78,6 +84,12 @@ pub struct State {
     count_in: bool = true
     slap_cat: u64 = 0
     slap_ex: u64 = 0
+    // Drums (0 off, 1 auto, 2.. a DRUM_STYLES style), click mode and meter (CLICK_MODES, METER_NAMES).
+    drums: u64 = 1
+    click_mode: u64 = 0
+    meter: u64 = 0
+    // Ticks played since Play, after the count-in: bars and beats for the metronome.
+    ticks: u64 = 0
     // Loops finished since Play, for the tempo ramp; sixteenths of count-in left.
     loops: u64 = 0
     counting: u64 = 0
@@ -109,13 +121,24 @@ fn hits_of(s: State) -> Vec<Hit> {
     if s.mode == MODE_SLAP { slap_hits(s.slap_cat, s.slap_ex) } else { groove_hits(s.groove) }
 }
 
+/// The drum style playing now, or NONE.
+fn style_of(s: State) -> u64 {
+    if rhythmic(s) { drum_style(s.drums, s.mode == MODE_SLAP, s.groove) } else { NONE }
+}
+
+/// Swing in effect: shuffle and swing drums swing the eighths when the user left it straight.
+fn swing_of(s: State) -> u64 {
+    let st = style_of(s)
+    if st == NONE { s.swing } else { style_swing(st, s.swing) }
+}
+
 /// Time until the next tick: the count-in is straight sixteenths; grooves and slap swing.
 fn tick_len(s: State) -> std.time.Duration {
     let b = beat(s.bpm)
     if s.counting > 0 {
         return std.time.Duration { ns: b.ns / 4 }
     }
-    if rhythmic(s) { std.time.Duration { ns: sixteenth_ns(b.ns, s.swing, s.step % STEPS) } } else { b }
+    if rhythmic(s) { std.time.Duration { ns: sixteenth_ns(b.ns, swing_of(s), s.step % STEPS) } } else { b }
 }
 
 /// Row height per string: rows get a little shorter as strings are added, so the neck fits.
@@ -608,6 +631,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         label(mut v, "Progresión", muted)
                         segs(mut v, "prog", PROGRESSION_NAMES, s.prog, look) { i => Msg.Prog(i) }
                     }
+                    v.row("r_drums", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                        label(mut v, "Batería", muted)
+                        segs(mut v, "drums", DRUM_CHOICES, s.drums, look) { i => Msg.Drums(i) }
+                    }
                     v.row("r_tip", ui.Box { gap: 12.0 }) { mut v =>
                         label(mut v, "", muted)
                         v.text("tip", slap_tip(s.slap_cat, s.slap_ex), body)
@@ -645,6 +672,10 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     v.row("r_prog", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
                         label(mut v, "Progresión", muted)
                         segs(mut v, "prog", PROGRESSION_NAMES, s.prog, look) { i => Msg.Prog(i) }
+                    }
+                    v.row("r_drums", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                        label(mut v, "Batería", muted)
+                        segs(mut v, "drums", DRUM_CHOICES, s.drums, look) { i => Msg.Drums(i) }
                     }
                 }
             }
@@ -751,6 +782,25 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         }
                     }
                 }
+                v.col("c_time", ui.Box { gap: 8.0, style: card }) { mut v =>
+                    v.text("h", "TIEMPO", card_title)
+                    v.row("r_click", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                        label(mut v, "Metrónomo", muted)
+                        segs(mut v, "click_mode", CLICK_MODES, s.click_mode, look) { i => Msg.ClickMode(i) }
+                    }
+                    v.row("r_meter", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                        label(mut v, "Compás", muted)
+                        if rhythm {
+                            v.text("meter_fixed", "4/4: los grooves y el slap están escritos en 4/4.", small)
+                        } else {
+                            segs(mut v, "meter", METER_NAMES, s.meter, look) { i => Msg.Meter(i) }
+                        }
+                    }
+                    v.row("r_time_tip", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                        label(mut v, "", muted)
+                        v.text("tip", time_tip(s), small)
+                    }
+                }
             }
             if s.prefs_failed {
                 v.text("prefs", "No se pudieron guardar las preferencias en %APPDATA%\\BajoStudio.", small)
@@ -813,6 +863,48 @@ fn play_click(s: State, accent: bool) needs { BassAudio } {
     }
 }
 
+/// One line on what the time settings do right now.
+fn time_tip(s: State) -> str {
+    let style = style_of(s)
+    let drums = if style == NONE {
+        ""
+    } else if s.drums == 1 {
+        "Batería: ${DRUM_STYLES[style]} (sigue al estilo). "
+    } else {
+        "Batería: ${DRUM_STYLES[style]}. "
+    }
+    let swung = if style != NONE && s.swing == 0 && swing_of(s) == 1 { "Con swing de corcheas. " } else { "" }
+    let click = if !s.click {
+        "El metrónomo está apagado (botón Metrónomo, abajo)."
+    } else if s.click_mode == 1 {
+        "Clic solo en 2 y 4, como el contratiempo de un baterista."
+    } else if s.click_mode == 2 {
+        "Clic solo en el 1: el resto del compás lo sostenés vos."
+    } else if s.click_mode == CLICK_GAPS {
+        "Dos compases con clic y dos en silencio (también calla la batería): al volver, ¿seguís a tempo?"
+    } else {
+        "Clic en cada tiempo, más fuerte en el 1."
+    }
+    "${drums}${swung}${click}"
+}
+
+/// A metronome click of a strength (CLICK_DOWN...), or nothing for NONE or with the metronome off.
+fn metronome(s: State, kind: u64) needs { BassAudio } {
+    if s.click && s.sound && kind != NONE {
+        let _ = BassAudio.click(click_sound(kind))
+    }
+}
+
+/// Synthesizes the drum kit into the mixer the first time it is needed.
+fn load_drums() needs { BassAudio } {
+    let all: i32 = 63
+    if BassAudio.drum_ready() != all {
+        for p in 0..DRUM_PIECES {
+            let _ = BassAudio.drum_load(p.to_i32(), drum_sound(p))
+        }
+    }
+}
+
 /// A single note outside the running pattern (a tap on the neck, a tone preview, ear training).
 fn pluck(s: State, midi: u64, len: f32) needs { BassAudio } {
     if s.mode == MODE_SLAP {
@@ -829,8 +921,14 @@ fn sound_step(s: State) needs { BassAudio } {
         let chords = prog_chords(s.prog, s.scale)
         let bar = (s.step / STEPS) % chords.len()
         let local = s.step % STEPS
-        if s.click && local % 4 == 0 {
-            play_click(s, local == 0)
+        if local % 4 == 0 {
+            metronome(s, click_kind(s.click_mode, 0, s.ticks / 4))
+        }
+        let style = style_of(s)
+        if style != NONE && s.sound && !gap_bar(s.click_mode, s.ticks / STEPS) {
+            for d in drum_hits(style, local) {
+                let _ = BassAudio.drum(d.piece.to_i32(), d.gain.to_i32())
+            }
         }
         let i = starting_at(hits, local)
         if i != NONE {
@@ -847,9 +945,7 @@ fn sound_step(s: State) needs { BassAudio } {
     }
     let notes = notes_of(s)
     if s.step < notes.len() {
-        if s.click {
-            play_click(s, s.step % 4 == 0)
-        }
+        metronome(s, click_kind(s.click_mode, s.meter, s.ticks))
         let len = std.f32.min(beat_seconds(s.bpm) * 0.95, 1.5)
         play_pcm(s, bass_note(notes[s.step].midi, len, s.tone, 0.8))
     }
@@ -891,6 +987,9 @@ fn prefs_of(s: State) -> Prefs {
         count_in: s.count_in
         slap_cat: s.slap_cat
         slap_ex: s.slap_ex
+        drums: s.drums
+        click_mode: s.click_mode
+        meter: s.meter
     }
 }
 
@@ -916,6 +1015,9 @@ fn state_from(p: Prefs, seed: u64) -> State {
         count_in: p.count_in
         slap_cat: p.slap_cat
         slap_ex: p.slap_ex
+        drums: p.drums
+        click_mode: p.click_mode
+        meter: p.meter
         seed: seed
     }
 }
@@ -1044,6 +1146,19 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
             }
         }
         .ToggleClick => s.click = !s.click
+        .Drums(i) => {
+            s.drums = i
+            if s.playing && style_of(s) != NONE {
+                load_drums()
+            }
+        }
+        .ClickMode(i) => {
+            s.click_mode = i
+            if !s.click {
+                s.click = true
+            }
+        }
+        .Meter(i) => s.meter = i
         .Position(i) => {
             s.pos = i
             s.step = 0
@@ -1067,7 +1182,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                 s.beat_gen += 1
                 s.step = 0
                 s.loops = 0
+                s.ticks = 0
                 s.playing = true
+                if style_of(s) != NONE {
+                    load_drums()
+                }
                 if s.count_in {
                     s.counting = STEPS
                     play_click(s, true)
@@ -1097,6 +1216,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> need
                         }
                     }
                     s.step = next
+                    s.ticks += 1
                     sound_step(s)
                 }
                 cmds.after(tick_len(s), Msg.Tick(g))

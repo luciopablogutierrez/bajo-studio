@@ -4,7 +4,7 @@
 
 # Bajo Studio
 
-Una app de escritorio para practicar bajo: escalas, grooves, slap y oído sobre un mástil interactivo, con sonido y metrónomo.
+Una app de escritorio para practicar bajo: escalas, grooves, slap y oído sobre un mástil interactivo, con sonido, batería y metrónomo.
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![Hecha en Blood](https://img.shields.io/badge/hecha%20en-Blood-c2410c)
@@ -32,7 +32,10 @@ Y además:
 - Bajo de 4 cuerdas (E A D G), 5 (B E A D G) o 6 (B E A D G C).
 - Las 12 tónicas y las escalas que existen, de las básicas a las más raras. Hay pentatónicas y blues, los siete modos griegos, los modos de la menor melódica y de la menor armónica, escalas exóticas (húngaras, napolitanas, persa, enigmática), simétricas (tonos enteros, disminuidas, aumentada), bebop y escalas orientales (hirajoshi, in sen, pelog y otras).
 - Los grados se escriben como corresponde en cada escala (#4 en la lidia, #2 y #5 en la alterada, bb7 en la ultralocria) y el acorde de la escala sale con su nombre: maj7#5, m7b5, dim7, 7sus4...
-- Metrónomo, cuenta previa, swing de corcheas o de semicorcheas, y tempo que sube solo cada dos vueltas.
+- Batería sintetizada en Grooves y Slap: rock, funk, shuffle, bossa, reggae (one drop), disco y swing. En «Auto» sigue al estilo del groove y en Slap toca funk.
+- Metrónomo de estudio: clic en cada tiempo, solo en 2 y 4, solo en el 1, o con huecos (dos compases con clic y dos en silencio, que también callan la batería).
+- Compases de 4/4, 3/4, 2/4, 5/4, 6/8 y 7/8 en Escalas, con acentos en el 1 y al comienzo de cada grupo (3+2, 3+3, 2+2+3).
+- Cuenta previa, swing de corcheas o de semicorcheas, y tempo que sube solo cada dos vueltas.
 - Sonido sintetizado en tiempo real con tres timbres (cálido, brillante y con púa) y golpes de slap propios: pulgar, pop, nota muerta, hammer-on, pull-off y slide.
 - Guarda tus preferencias y las recupera al volver a abrir la app.
 
@@ -100,10 +103,11 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 | `groove.blood` | Grooves en semicorcheas, swing y subida de tempo. |
 | `progression.blood` | Progresiones y la nota de cada grado sobre cada acorde. |
 | `slap.blood` | Los 30 ejercicios de slap, sus técnicas y sus consejos. |
+| `drums.blood` | Batería: sonidos sintetizados, patrones por estilo y la lógica del metrónomo de estudio. |
 | `synth.blood` | El sintetizador: notas de bajo, golpes de slap y el clic del metrónomo. |
 | `prefs.blood` | Lectura y guardado de preferencias. |
 | `main.blood` | Estado, interfaz y reproducción. |
-| `audio_win.c` | Mezclador de audio con waveOut (bajo y metrónomo en voces separadas) y el ícono de la ventana. |
+| `audio_win.c` | Mezclador de audio con waveOut (bajo, metrónomo y ocho voces de batería) y el ícono de la ventana. |
 | `tools/` | Compilación, empaquetado, el logo (`logo.ps1`) y el que incrusta el ícono en el `.exe` (`seticon.c`). |
 
 El sonido se sintetiza en Blood y el C solo mezcla y manda los buffers a la placa de sonido, en bloques de 10 ms.

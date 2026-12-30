@@ -1,0 +1,346 @@
+namespace studio
+
+/// Drum pieces, as audio_win.c numbers them (piece 2 chokes piece 3).
+pub const DRUM_KICK: u64 = 0
+pub const DRUM_SNARE: u64 = 1
+pub const DRUM_HAT: u64 = 2
+pub const DRUM_OPEN: u64 = 3
+pub const DRUM_RIDE: u64 = 4
+pub const DRUM_RIM: u64 = 5
+pub const DRUM_PIECES: u64 = 6
+
+/// Drum styles. In State.drums, 0 is off, 1 follows the groove and 2.. is DRUM_STYLES[d - 2].
+pub const DRUM_STYLES: [str; 7] = ["Rock", "Funk", "Shuffle", "Bossa", "Reggae", "Disco", "Swing"]
+pub const DRUM_CHOICES: [str; 9] = ["No", "Auto", "Rock", "Funk", "Shuffle", "Bossa", "Reggae", "Disco", "Swing"]
+
+/// One bar of drums on the sixteenth grid: bit i of each mask is sixteenth i.
+/// `ghost` are soft snare notes; `feather` a soft kick on every beat (jazz).
+@derive(Copy, Eq)
+pub struct DrumBar {
+    kick: u64 = 0
+    snare: u64 = 0
+    ghost: u64 = 0
+    hat: u64 = 0
+    open: u64 = 0
+    ride: u64 = 0
+    rim: u64 = 0
+    feather: u64 = 0
+}
+
+/// A mask with the given sixteenths set.
+priv fn steps(list: [u64]) -> u64 {
+    let m: u64 = 0
+    for i in list {
+        m = m | (1 << i)
+    }
+    m
+}
+
+/// Every second sixteenth (the eighth notes).
+priv fn eighths() -> u64 {
+    steps([0, 2, 4, 6, 8, 10, 12, 14])
+}
+
+/// The bar a drum style plays (see DRUM_STYLES).
+pub fn drum_bar(style: u64) -> DrumBar {
+    match style {
+        // Kick on 1 and 3 (plus the "and" of 3), backbeat on 2 and 4, eighths on the hi-hat.
+        0 => DrumBar { kick: steps([0, 8, 10]), snare: steps([4, 12]), hat: eighths() }
+        // Syncopated kick, ghost notes around the backbeat, sixteenths on the hi-hat.
+        1 => DrumBar { kick: steps([0, 3, 6, 10]), snare: steps([4, 12]), ghost: steps([7, 9, 15]), hat: 0xFFFF }
+        // Shuffle: swung eighths (the app swings them), kick 1 and 3, a ghost before the backbeat.
+        2 => DrumBar { kick: steps([0, 8, 10]), snare: steps([4, 12]), ghost: steps([14]), hat: eighths() }
+        // Bossa nova: kick "boom... ba-boom", cross-stick, steady eighths.
+        3 => DrumBar { kick: steps([0, 6, 8, 14]), rim: steps([0, 6, 12]), hat: eighths() }
+        // One drop: kick and cross-stick together on beat 3, nothing on the 1.
+        4 => DrumBar { kick: steps([8]), rim: steps([8]), hat: eighths() }
+        // Disco: four on the floor, open hi-hat on every "and".
+        5 => DrumBar { kick: steps([0, 4, 8, 12]), snare: steps([4, 12]), hat: steps([0, 4, 8, 12]), open: steps([2, 6, 10, 14]) }
+        // Swing: ride "ding, ding-da", hi-hat pedal on 2 and 4, feathered kick.
+        _ => DrumBar { ride: steps([0, 4, 6, 8, 12, 14]), hat: steps([4, 12]), feather: steps([0, 4, 8, 12]) }
+    }
+}
+
+/// The drum style that suits a groove (GROOVE_NAMES), for the "Auto" choice.
+pub fn groove_drums(groove: u64) -> u64 {
+    match groove {
+        0 => 0
+        1 => 5
+        2 => 1
+        3 => 2
+        _ => 4
+    }
+}
+
+/// The style State.drums asks for in this mode, or NONE for no drums. Slap follows funk.
+pub fn drum_style(drums: u64, slap: bool, groove: u64) -> u64 {
+    if drums == 0 {
+        NONE
+    } else if drums == 1 {
+        if slap { 1 } else { groove_drums(groove) }
+    } else if drums - 2 < DRUM_STYLES.len() {
+        drums - 2
+    } else {
+        NONE
+    }
+}
+
+/// Shuffle and swing ask for swung eighths; other styles keep the user's choice.
+pub fn style_swing(style: u64, swing: u64) -> u64 {
+    if swing == 0 && (style == 2 || style == 6) { 1 } else { swing }
+}
+
+/// One drum hit: piece and gain in percent.
+@derive(Copy, Eq)
+pub struct DrumHit {
+    piece: u64
+    gain: u64
+}
+
+priv fn bit_at(m: u64, i: u64) -> bool {
+    ((m >> i) & 1) == 1
+}
+
+/// The hits of a style on sixteenth `step` of the bar. Hi-hats lean on the beat.
+pub fn drum_hits(style: u64, step: u64) -> Vec<DrumHit> {
+    let b = drum_bar(style)
+    let out: Vec<DrumHit> = Vec.with_capacity(4)
+    if bit_at(b.kick, step) {
+        out.push(DrumHit { piece: DRUM_KICK, gain: 100 })
+    }
+    if bit_at(b.feather, step) {
+        out.push(DrumHit { piece: DRUM_KICK, gain: 35 })
+    }
+    if bit_at(b.snare, step) {
+        out.push(DrumHit { piece: DRUM_SNARE, gain: 100 })
+    }
+    if bit_at(b.ghost, step) {
+        out.push(DrumHit { piece: DRUM_SNARE, gain: 28 })
+    }
+    if bit_at(b.rim, step) {
+        out.push(DrumHit { piece: DRUM_RIM, gain: 90 })
+    }
+    if bit_at(b.hat, step) {
+        let accent = if style == 6 { 70 } else if step % 4 == 0 { 100 } else if step % 2 == 0 { 70 } else { 45 }
+        out.push(DrumHit { piece: DRUM_HAT, gain: accent })
+    }
+    if bit_at(b.open, step) {
+        out.push(DrumHit { piece: DRUM_OPEN, gain: 80 })
+    }
+    if bit_at(b.ride, step) {
+        out.push(DrumHit { piece: DRUM_RIDE, gain: if step % 8 == 4 { 100 } else { 80 } })
+    }
+    out
+}
+
+// ---- Study metronome ---------------------------------------------------------------------
+
+/// How the metronome clicks: every beat, only 2 and 4, only the 1, or two bars on and two off.
+pub const CLICK_MODES: [str; 4] = ["Cada tiempo", "En 2 y 4", "Solo el 1", "Con huecos"]
+pub const CLICK_GAPS: u64 = 3
+
+/// Time signatures for the scale mode (grooves and slap stay in 4/4).
+pub const METER_NAMES: [str; 6] = ["4/4", "3/4", "2/4", "5/4", "6/8", "7/8"]
+
+/// Beats (clicks) in one bar of a meter; 6/8 and 7/8 click every eighth.
+pub fn meter_beats(meter: u64) -> u64 {
+    match meter {
+        1 => 3
+        2 => 2
+        3 => 5
+        4 => 6
+        5 => 7
+        _ => 4
+    }
+}
+
+/// Where a bar's inner groups start: 5/4 as 3+2, 6/8 as 3+3, 7/8 as 2+2+3.
+priv fn secondary(meter: u64, pos: u64) -> bool {
+    if meter == 3 { pos == 3 } else if meter == 4 { pos == 3 } else if meter == 5 { pos == 2 || pos == 4 } else { false }
+}
+
+/// Click strengths: the downbeat, the start of an inner group, any other beat; or none.
+pub const CLICK_DOWN: u64 = 0
+pub const CLICK_GROUP: u64 = 1
+pub const CLICK_BEAT: u64 = 2
+
+/// True on bars the "Con huecos" mode leaves silent: bars 3 and 4 of every four.
+pub fn gap_bar(click_mode: u64, bar: u64) -> bool {
+    click_mode == CLICK_GAPS && bar % 4 >= 2
+}
+
+/// The click for beat `beat` (counted from the start) in a meter and click mode, or NONE.
+pub fn click_kind(click_mode: u64, meter: u64, beat: u64) -> u64 {
+    let n = meter_beats(meter)
+    let pos = beat % n
+    if gap_bar(click_mode, beat / n) {
+        return NONE
+    }
+    if click_mode == 1 {
+        // Backbeat only: every second beat of the bar.
+        return if pos % 2 == 1 { CLICK_BEAT } else { NONE }
+    }
+    if click_mode == 2 {
+        return if pos == 0 { CLICK_DOWN } else { NONE }
+    }
+    if pos == 0 { CLICK_DOWN } else if secondary(meter, pos) { CLICK_GROUP } else { CLICK_BEAT }
+}
+
+// ---- Drum synthesis ----------------------------------------------------------------------
+
+priv fn sample_of(y: f32) -> i16 {
+    (std.f32.clamp(y, -1.0, 1.0) * 32000.0).to_i16()
+}
+
+priv fn noise(x: u64) -> f32 {
+    x.to_f32() / 1073741824.0 - 1.0
+}
+
+/// A drum piece as mono 16-bit PCM at SAMPLE_RATE, at most half a second.
+pub fn drum_sound(piece: u64) -> Vec<i16> {
+    let rate = SAMPLE_RATE.to_f32()
+    let len: f32 = match piece {
+        0 => 0.4
+        1 => 0.25
+        2 => 0.06
+        3 => 0.4
+        4 => 0.5
+        _ => 0.06
+    }
+    let n = (len * rate).to_u64()
+    let out: Vec<i16> = Vec.with_capacity(n)
+    let seed: u64 = 12345 + piece * 977
+    let ph: f32 = 0.0
+    let lp: f32 = 0.0
+    let lp2: f32 = 0.0
+    let a_hi = 1.0 - std.f32.exp(-std.f32.TAU * 7000.0 / rate)
+    let a_mid = 1.0 - std.f32.exp(-std.f32.TAU * 1800.0 / rate)
+    for i in 0..n {
+        let t = i.to_f32() / rate
+        seed = lcg(seed)
+        let w = noise(seed)
+        let release = std.f32.clamp((len - t) / 0.02, 0.0, 1.0)
+        let y: f32 = if piece == DRUM_KICK {
+            // A sine that falls from 140 Hz to 48 Hz, with a short beater click.
+            let hz = 48.0 + 92.0 * std.f32.exp(-t * 30.0)
+            ph = ph + std.f32.TAU * hz / rate
+            let body = std.f32.sin(ph) * std.f32.exp(-t * 7.0)
+            let click = w * std.f32.exp(-t * 900.0) * 0.3
+            std.f32.tanh((body + click) * 1.4) * 0.85
+        } else if piece == DRUM_SNARE {
+            // A 190 Hz drum head plus bright noise from the snares.
+            ph = ph + std.f32.TAU * 190.0 / rate
+            let head = std.f32.sin(ph) * std.f32.exp(-t * 28.0) * 0.5
+            lp = lp + a_mid * (w - lp)
+            let wires = (w - lp) * std.f32.exp(-t * 16.0) * 0.75
+            head + wires
+        } else if piece == DRUM_HAT || piece == DRUM_OPEN {
+            // High-passed noise: short when closed, ringing when open.
+            lp = lp + a_hi * (w - lp)
+            let hiss = w - lp
+            let decay: f32 = if piece == DRUM_HAT { 70.0 } else { 7.0 }
+            hiss * std.f32.exp(-t * decay) * 0.45
+        } else if piece == DRUM_RIDE {
+            // Metallic partials over a soft wash.
+            let f = std.f32.TAU * t
+            let bell = std.f32.sin(f * 3135.0) + std.f32.sin(f * 4217.0) * 0.7 + std.f32.sin(f * 5413.0) * 0.5 + std.f32.sin(f * 6807.0) * 0.35
+            lp = lp + a_hi * (w - lp)
+            (bell * 0.08 + (w - lp) * 0.25) * (0.35 + 0.65 * std.f32.exp(-t * 18.0)) * std.f32.exp(-t * 3.0)
+        } else {
+            // Cross-stick: a woody knock.
+            ph = ph + std.f32.TAU * 1650.0 / rate
+            lp2 = lp2 + a_mid * (w - lp2)
+            (std.f32.sin(ph) * 0.6 + lp2 * 0.8) * std.f32.exp(-t * 90.0)
+        }
+        out.push(sample_of(y * release))
+    }
+    out
+}
+
+/// The metronome click for a strength: high on the downbeat, middle on a group, low otherwise.
+pub fn click_sound(kind: u64) -> Vec<i16> {
+    let rate = SAMPLE_RATE.to_f32()
+    let hz: f32 = if kind == CLICK_DOWN { 2200.0 } else if kind == CLICK_GROUP { 1900.0 } else { 1600.0 }
+    let level: f32 = if kind == CLICK_DOWN { 0.45 } else if kind == CLICK_GROUP { 0.36 } else { 0.28 }
+    let n = (0.03 * rate).to_u64()
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n {
+        let t = i.to_f32() / rate
+        out.push(sample_of(std.f32.sin(std.f32.TAU * hz * t) * std.f32.exp(-t * 160.0) * level))
+    }
+    out
+}
+
+priv fn loudest(pcm: [i16]) -> i64 {
+    let best: i64 = 0
+    for x in pcm {
+        let a = x.to_i64()
+        let m = if a < 0 { -a } else { a }
+        if m > best {
+            best = m
+        }
+    }
+    best
+}
+
+test "every drum style has a pulse and fits the bar" {
+    for st in 0..DRUM_STYLES.len() {
+        let b = drum_bar(st)
+        let all = b.kick | b.snare | b.ghost | b.hat | b.open | b.ride | b.rim | b.feather
+        assert all != 0
+        assert all < 65536
+    }
+    // Rock: backbeat on 2 and 4.
+    let rock = drum_bar(0)
+    assert rock.snare == (1 << 4) | (1 << 12)
+    // One drop: nothing on the 1.
+    assert drum_hits(4, 0).len() == 1
+    assert drum_hits(4, 8).len() == 3
+}
+
+test "auto drums follow the groove and slap plays funk" {
+    assert drum_style(0, false, 0) == NONE
+    assert drum_style(1, false, 3) == 2
+    assert drum_style(1, true, 0) == 1
+    assert drum_style(8, false, 0) == 6
+    assert drum_style(40, false, 0) == NONE
+    assert style_swing(2, 0) == 1
+    assert style_swing(2, 2) == 2
+    assert style_swing(0, 0) == 0
+}
+
+test "the study metronome" {
+    // 4/4, every beat: accent on the 1.
+    assert click_kind(0, 0, 0) == CLICK_DOWN
+    assert click_kind(0, 0, 1) == CLICK_BEAT
+    // 2 and 4 only.
+    assert click_kind(1, 0, 0) == NONE
+    assert click_kind(1, 0, 1) == CLICK_BEAT
+    assert click_kind(1, 0, 3) == CLICK_BEAT
+    // Only the 1.
+    assert click_kind(2, 0, 4) == CLICK_DOWN
+    assert click_kind(2, 0, 5) == NONE
+    // Gaps: bars 1-2 click, bars 3-4 are silent.
+    assert click_kind(3, 0, 7) == CLICK_BEAT
+    assert click_kind(3, 0, 8) == NONE
+    assert click_kind(3, 0, 15) == NONE
+    assert click_kind(3, 0, 16) == CLICK_DOWN
+    // 6/8 groups 3+3, 7/8 groups 2+2+3.
+    assert click_kind(0, 4, 3) == CLICK_GROUP
+    assert click_kind(0, 5, 2) == CLICK_GROUP
+    assert click_kind(0, 5, 4) == CLICK_GROUP
+    assert click_kind(0, 5, 7) == CLICK_DOWN
+    assert meter_beats(1) == 3
+}
+
+test "drum sounds are short and in range" {
+    for p in 0..DRUM_PIECES {
+        let pcm = drum_sound(p)
+        assert pcm.len() > 0 && pcm.len() <= 22050
+        let peak = loudest(pcm)
+        assert peak > 2000 && peak <= 32000
+        let n = pcm.len()
+        assert loudest(pcm.view_of()[(n - 10)..n]) < 1500
+    }
+    assert loudest(click_sound(CLICK_DOWN)) > loudest(click_sound(CLICK_BEAT))
+}

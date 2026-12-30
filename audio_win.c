@@ -29,6 +29,30 @@ static int bass_cur = 0;
 static int16_t click_buf[CLICK_MAX_SAMPLES];
 static size_t click_n = 0, click_pos = 0;
 
+/* Drum kit: each piece is synthesized once in Blood and kept here; a hit starts one of
+ * DRUM_VOICES voices (round robin) that reads the piece at a gain in percent.
+ * Piece 2 (closed hi-hat) chokes piece 3 (open hi-hat), like a real pedal. */
+#define DRUM_KINDS 8
+#define DRUM_MAX (BASS_RATE / 2)
+#define DRUM_VOICES 8
+#define DRUM_CLOSED_HAT 2
+#define DRUM_OPEN_HAT 3
+
+typedef struct {
+    int kind;              /* -1: idle */
+    size_t pos;
+    int gain;
+    int fade;
+} DrumVoice;
+
+static int16_t drum_bank[DRUM_KINDS][DRUM_MAX];
+static size_t drum_len[DRUM_KINDS];
+static int drum_loaded = 0;   /* bit per loaded piece */
+static DrumVoice drum_voice[DRUM_VOICES] = {
+    {-1, 0, 0, 0}, {-1, 0, 0, 0}, {-1, 0, 0, 0}, {-1, 0, 0, 0},
+    {-1, 0, 0, 0}, {-1, 0, 0, 0}, {-1, 0, 0, 0}, {-1, 0, 0, 0}};
+static int drum_next = 0;
+
 static HWAVEOUT bass_out = NULL;
 static HANDLE bass_event = NULL;
 static WAVEHDR bass_hdr[CHUNKS];
@@ -51,6 +75,17 @@ static void mix_chunk(int16_t *out) {
             acc += x;
         }
         if (click_pos < click_n) acc += click_buf[click_pos++];
+        for (int d = 0; d < DRUM_VOICES; d++) {
+            DrumVoice *dv = &drum_voice[d];
+            if (dv->kind < 0) continue;
+            if (dv->pos >= drum_len[dv->kind]) { dv->kind = -1; continue; }
+            int32_t x = (int32_t)drum_bank[dv->kind][dv->pos++] * dv->gain / 100;
+            if (dv->fade > 0) {
+                x = x * dv->fade / FADE;
+                if (--dv->fade == 0) dv->kind = -1;
+            }
+            acc += x;
+        }
         if (acc > 32767) acc = 32767;
         if (acc < -32768) acc = -32768;
         out[i] = (int16_t)acc;
@@ -145,6 +180,51 @@ int bass_audio_stop(void) {
     }
     click_n = 0;
     click_pos = 0;
+    for (int d = 0; d < DRUM_VOICES; d++) {
+        if (drum_voice[d].kind >= 0 && drum_voice[d].fade == 0) drum_voice[d].fade = FADE;
+    }
+    LeaveCriticalSection(&bass_lock);
+    return 0;
+}
+
+/* Stores drum piece `kind` (0..7). 0 on success. */
+int bass_audio_drum_load(int32_t kind, const int16_t *samples, size_t n) {
+    if (kind < 0 || kind >= DRUM_KINDS) return -1;
+    if (n > DRUM_MAX) n = DRUM_MAX;
+    if (bass_ready) EnterCriticalSection(&bass_lock);
+    for (int d = 0; d < DRUM_VOICES; d++) {
+        if (drum_voice[d].kind == kind) drum_voice[d].kind = -1;
+    }
+    memcpy(drum_bank[kind], samples, n * sizeof(int16_t));
+    drum_len[kind] = n;
+    drum_loaded |= 1 << kind;
+    if (bass_ready) LeaveCriticalSection(&bass_lock);
+    return 0;
+}
+
+/* Bit mask of the drum pieces already stored. */
+int bass_audio_drum_ready(void) {
+    return drum_loaded;
+}
+
+/* Hits drum piece `kind` at `gain` percent (0..150). */
+int bass_audio_drum(int32_t kind, int32_t gain) {
+    if (kind < 0 || kind >= DRUM_KINDS || !(drum_loaded & (1 << kind))) return -1;
+    if (bass_open() != 0) return -1;
+    if (gain < 0) gain = 0;
+    if (gain > 150) gain = 150;
+    EnterCriticalSection(&bass_lock);
+    if (kind == DRUM_CLOSED_HAT) {
+        for (int d = 0; d < DRUM_VOICES; d++) {
+            if (drum_voice[d].kind == DRUM_OPEN_HAT && drum_voice[d].fade == 0) drum_voice[d].fade = FADE;
+        }
+    }
+    DrumVoice *dv = &drum_voice[drum_next];
+    drum_next = (drum_next + 1) % DRUM_VOICES;
+    dv->kind = kind;
+    dv->pos = 0;
+    dv->gain = gain;
+    dv->fade = 0;
     LeaveCriticalSection(&bass_lock);
     return 0;
 }
